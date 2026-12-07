@@ -276,6 +276,104 @@ export const formatRetrievedContext = (primaryChunks = [], dependencyChunks = []
 };
 
 /**
+ * Finds exact file path or symbol name references mentioned in the user's query
+ * against the project's AST CodeGraph, then retrieves their chunks from Pinecone.
+ * Prevents exact-file questions (e.g. "What does 01_variables.js do?") from being missed.
+ *
+ * @param {string} projectId
+ * @param {object} graphDoc
+ * @param {string} query
+ * @returns {Promise<Array<object>>}
+ */
+export const findExplicitQueryMatches = async (projectId, graphDoc, query) => {
+    if (!graphDoc || !Array.isArray(graphDoc.nodes) || !query) {
+        return [];
+    }
+
+    const normalizedQuery = query.replace(/\\/g, "/");
+    const lowerQuery = normalizedQuery.toLowerCase();
+
+    // Extract candidate file paths/names (e.g. 01_basics/01_variables.js or promises.js)
+    const fileTokens = (normalizedQuery.match(/[a-zA-Z0-9_./-]+\.[a-zA-Z]{1,5}/g) || [])
+        .map((t) => t.replace(/^\.?\//, "").toLowerCase());
+
+    // Extract candidate symbol identifiers (minimum 3 chars, case-sensitive word tokens)
+    const wordTokens = new Set(normalizedQuery.match(/\b[a-zA-Z_$][a-zA-Z0-9_$]{2,}\b/g) || []);
+
+    const matchedFilePaths = new Set();
+    const matchedSymbols = [];
+
+    for (const node of graphDoc.nodes) {
+        const nodeFile = (node.filePath || "").replace(/\\/g, "/");
+        const lowerNodeFile = nodeFile.toLowerCase();
+        const baseName = path.posix.basename(lowerNodeFile);
+
+        const isFileMentioned = fileTokens.some(
+            (token) => lowerNodeFile === token || lowerNodeFile.endsWith(`/${token}`) || baseName === token
+        );
+
+        if (isFileMentioned && nodeFile) {
+            matchedFilePaths.add(nodeFile);
+            continue;
+        }
+
+        if (
+            (node.type === "function" || node.type === "class") &&
+            node.name &&
+            node.name.length >= 3 &&
+            (wordTokens.has(node.name) || lowerQuery.includes(node.name.toLowerCase() + "()"))
+        ) {
+            matchedSymbols.push(node);
+        }
+    }
+
+    const pinnedChunks = [];
+    const seenIds = new Set();
+
+    // Fetch up to 2 explicitly named files from Pinecone using metadata filter
+    for (const filePath of Array.from(matchedFilePaths).slice(0, 2)) {
+        try {
+            const fileChunks = await searchCodebase({
+                projectId,
+                query,
+                topK: 3,
+                filter: { filePath: { $eq: filePath } },
+            });
+            for (const c of fileChunks) {
+                if (!seenIds.has(c.chunkId)) {
+                    seenIds.add(c.chunkId);
+                    pinnedChunks.push({ ...c, score: Math.max(c.score || 0, 0.99), isExplicitMatch: true });
+                }
+            }
+        } catch (err) {
+            console.warn(`[HybridRetriever] Explicit file lookup failed for ${filePath}: ${err.message}`);
+        }
+    }
+
+    // Fetch up to 2 explicitly named symbols if not already covered by file matches
+    for (const sym of matchedSymbols.slice(0, 2)) {
+        try {
+            const symChunks = await searchCodebase({
+                projectId,
+                query,
+                topK: 1,
+                filter: { filePath: { $eq: sym.filePath }, symbolName: { $eq: sym.name } },
+            });
+            for (const c of symChunks) {
+                if (!seenIds.has(c.chunkId)) {
+                    seenIds.add(c.chunkId);
+                    pinnedChunks.push({ ...c, score: Math.max(c.score || 0, 0.98), isExplicitMatch: true });
+                }
+            }
+        } catch (err) {
+            console.warn(`[HybridRetriever] Explicit symbol lookup failed for ${sym.name}: ${err.message}`);
+        }
+    }
+
+    return pinnedChunks;
+};
+
+/**
  * Core Hybrid Retrieval Entrypoint
  * Executes vector search, traverses connected CodeGraph symbols, manages token budget,
  * and formats the final high-precision context prompt.
@@ -302,12 +400,32 @@ export const retrieveHybridContext = async ({
         throw new Error("query text is required for hybrid context retrieval");
     }
 
-    // 1. Dense Semantic Vector Search (Pinecone)
-    const seedMatches = await searchCodebase({
-        projectId: projectId.toString(),
-        query: query.trim(),
-        topK,
-    });
+    const projectIdStr = projectId.toString();
+    let graphDoc = null;
+    try {
+        graphDoc = await CodeGraph.findOne({ projectId });
+    } catch (err) {
+        console.warn(`[HybridRetriever] Warning loading CodeGraph: ${err.message}`);
+    }
+
+    // 1. Explicit Filename / Symbol Matches + Dense Semantic Vector Search (Pinecone)
+    const [explicitMatches, vectorMatches] = await Promise.all([
+        findExplicitQueryMatches(projectIdStr, graphDoc, query.trim()),
+        searchCodebase({
+            projectId: projectIdStr,
+            query: query.trim(),
+            topK,
+        }),
+    ]);
+
+    const seenSeedIds = new Set();
+    const seedMatches = [];
+    for (const match of [...explicitMatches, ...vectorMatches]) {
+        if (!seenSeedIds.has(match.chunkId)) {
+            seenSeedIds.add(match.chunkId);
+            seedMatches.push(match);
+        }
+    }
 
     const primaryChunks = [];
     let currentTokens = 0;
@@ -332,14 +450,13 @@ export const retrieveHybridContext = async ({
     // 2. Structural CodeGraph 1-Hop Dependency Expansion
     if (includeGraphHops && primaryChunks.length > 0 && currentTokens < maxTokens) {
         try {
-            const graphDoc = await CodeGraph.findOne({ projectId });
             if (graphDoc) {
                 const connections = findConnectedSymbols(graphDoc, primaryChunks);
 
                 for (const conn of connections) {
                     if (currentTokens >= maxTokens) break;
 
-                    const depChunk = await resolveConnectedChunk(projectId.toString(), conn);
+                    const depChunk = await resolveConnectedChunk(projectIdStr, conn);
                     if (depChunk) {
                         const depTokens = estimateTokens(depChunk.content);
                         if (currentTokens + depTokens <= maxTokens) {

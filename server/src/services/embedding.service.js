@@ -89,22 +89,90 @@ export const generateOfflineEmbedding = (text, dimensions = EMBEDDING_DIMENSIONS
 };
 
 /**
+ * Calls Google Gemini gemini-embedding-001 to generate a 3072-dimensional vector.
+ * @param {string} text
+ * @param {string} apiKey
+ * @returns {Promise<number[]>}
+ */
+const generateGeminiEmbedding = async (text, apiKey) => {
+    const model = process.env.GEMINI_EMBEDDING_MODEL || "gemini-embedding-001";
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:embedContent?key=${encodeURIComponent(apiKey.trim())}`;
+
+    const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            model: `models/${model}`,
+            content: { parts: [{ text }] },
+            outputDimensionality: EMBEDDING_DIMENSIONS,
+        }),
+    });
+
+    if (!response.ok) {
+        const errBody = await response.text();
+        throw new Error(`Gemini Embedding API error (${response.status}): ${errBody}`);
+    }
+
+    const data = await response.json();
+    const values = data?.embedding?.values;
+    if (!Array.isArray(values) || values.length !== EMBEDDING_DIMENSIONS) {
+        throw new Error(`Gemini Embedding returned unexpected dimension (${values?.length})`);
+    }
+    return values;
+};
+
+/**
+ * Batch-embeds multiple texts using Google Gemini batchEmbedContents (up to 100 per call).
+ * @param {string[]} texts
+ * @param {string} apiKey
+ * @returns {Promise<number[][]>}
+ */
+const generateGeminiBatchEmbeddings = async (texts, apiKey) => {
+    const model = process.env.GEMINI_EMBEDDING_MODEL || "gemini-embedding-001";
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:batchEmbedContents?key=${encodeURIComponent(apiKey.trim())}`;
+
+    const requests = texts.map((text) => ({
+        model: `models/${model}`,
+        content: { parts: [{ text }] },
+        outputDimensionality: EMBEDDING_DIMENSIONS,
+    }));
+
+    const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requests }),
+    });
+
+    if (!response.ok) {
+        const errBody = await response.text();
+        throw new Error(`Gemini Batch Embedding API error (${response.status}): ${errBody}`);
+    }
+
+    const data = await response.json();
+    if (!Array.isArray(data?.embeddings) || data.embeddings.length !== texts.length) {
+        throw new Error("Gemini Batch Embedding returned mismatched embedding count");
+    }
+
+    return data.embeddings.map((e) => e.values);
+};
+
+/**
  * Generates vector embedding for a single string.
- * Uses OpenAI text-embedding-3-large (3072-dim) if OPENAI_API_KEY is present,
- * or falls back gracefully to offline deterministic embeddings.
+ * Priority: OpenAI text-embedding-3-large -> Gemini gemini-embedding-001 (3072-dim) -> Offline hash fallback.
  * @param {string} text
  * @returns {Promise<number[]>} 3072-dimensional float vector
  */
 export const generateEmbedding = async (text) => {
-    const apiKey = process.env.OPENAI_API_KEY;
+    const openaiKey = process.env.OPENAI_API_KEY;
+    const geminiKey = process.env.GEMINI_API_KEY;
 
-    if (apiKey && apiKey.trim()) {
+    if (openaiKey && openaiKey.trim()) {
         try {
             const response = await fetch("https://api.openai.com/v1/embeddings", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    "Authorization": `Bearer ${apiKey.trim()}`,
+                    "Authorization": `Bearer ${openaiKey.trim()}`,
                 },
                 body: JSON.stringify({
                     model: "text-embedding-3-large",
@@ -129,6 +197,18 @@ export const generateEmbedding = async (text) => {
         }
     }
 
+    if (geminiKey && geminiKey.trim()) {
+        try {
+            return await generateGeminiEmbedding(text, geminiKey);
+        } catch (err) {
+            if (!isOfflineFallbackAllowed()) {
+                throw new Error(`Embedding generation failed: ${err.message}`);
+            }
+            console.warn(`[Embedding] Gemini Embedding API request failed, using offline fallback: ${err.message}`);
+            return generateOfflineEmbedding(text);
+        }
+    }
+
     if (!isOfflineFallbackAllowed()) {
         throw new Error("Embedding generation failed: OPENAI_API_KEY is missing and offline fallback is disabled.");
     }
@@ -148,10 +228,32 @@ export const embedChunksBatch = async (chunks, batchSize = 50) => {
         return [];
     }
 
+    const openaiKey = process.env.OPENAI_API_KEY;
+    const geminiKey = process.env.GEMINI_API_KEY;
+    const useGeminiBatch = (!openaiKey || !openaiKey.trim()) && Boolean(geminiKey && geminiKey.trim());
+
     const embeddedChunks = [];
 
     for (let i = 0; i < chunks.length; i += batchSize) {
         const batch = chunks.slice(i, i + batchSize);
+
+        if (useGeminiBatch) {
+            try {
+                const vectors = await generateGeminiBatchEmbeddings(
+                    batch.map((c) => c.content),
+                    geminiKey
+                );
+                batch.forEach((chunk, idx) => {
+                    embeddedChunks.push({ ...chunk, embedding: vectors[idx] });
+                });
+                continue;
+            } catch (err) {
+                if (!isOfflineFallbackAllowed()) {
+                    throw new Error(`Batch embedding generation failed: ${err.message}`);
+                }
+                console.warn(`[Embedding] Gemini batch embedding failed, falling back per-chunk: ${err.message}`);
+            }
+        }
 
         // Process batch items in parallel
         const batchResults = await Promise.all(
