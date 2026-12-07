@@ -114,9 +114,10 @@ export const streamChat = asyncHandler(async (req, res) => {
 
         let totalTokens = 0;
         const config = getLlmConfig();
+        let executionMeta = null;
 
         // Step 5: Stream completion tokens to client
-        await streamChatCompletion({
+        const completionResult = await streamChatCompletion({
             messages,
             query: query.trim(),
             retrievedContext: hybridResult.assembledContext,
@@ -125,13 +126,27 @@ export const streamChat = asyncHandler(async (req, res) => {
                 sendEvent("token", { token });
             },
             signal: abortController.signal,
+            onMetadata: (meta) => {
+                executionMeta = meta;
+            },
         });
+
+        const meta = executionMeta || {
+            provider: completionResult?.provider || config.provider,
+            model: completionResult?.model || config.model,
+            isFallback: completionResult?.isFallback ?? (config.provider === "offline"),
+            fallbackReason:
+                completionResult?.fallbackReason ??
+                (config.provider === "offline" ? "No API key configured" : null),
+        };
 
         // Step 6: Emit stream completion event
         sendEvent("done", {
             totalTokens,
-            provider: config.provider,
-            model: config.model,
+            provider: meta.provider,
+            model: meta.model,
+            isFallback: meta.isFallback,
+            fallbackReason: meta.fallbackReason,
         });
 
         res.end();
@@ -183,16 +198,29 @@ export const askQuestion = asyncHandler(async (req, res) => {
     });
 
     let fullAnswer = "";
-    await streamChatCompletion({
+    let executionMeta = null;
+    const config = getLlmConfig();
+
+    const completionResult = await streamChatCompletion({
         messages,
         query: query.trim(),
         retrievedContext: hybridResult.assembledContext,
         onToken: (tok) => {
             fullAnswer += tok;
         },
+        onMetadata: (meta) => {
+            executionMeta = meta;
+        },
     });
 
-    const config = getLlmConfig();
+    const meta = executionMeta || {
+        provider: completionResult?.provider || config.provider,
+        model: completionResult?.model || config.model,
+        isFallback: completionResult?.isFallback ?? (config.provider === "offline"),
+        fallbackReason:
+            completionResult?.fallbackReason ??
+            (config.provider === "offline" ? "No API key configured" : null),
+    };
 
     return res.status(200).json(
         new ApiResponse(
@@ -200,9 +228,11 @@ export const askQuestion = asyncHandler(async (req, res) => {
             {
                 projectId: project._id,
                 query: query.trim(),
-                answer: fullAnswer,
-                provider: config.provider,
-                model: config.model,
+                answer: fullAnswer || completionResult.toString(),
+                provider: meta.provider,
+                model: meta.model,
+                isFallback: meta.isFallback,
+                fallbackReason: meta.fallbackReason,
                 contextMetrics: {
                     totalChunks: hybridResult.totalChunks,
                     primaryCount: hybridResult.primaryCount,

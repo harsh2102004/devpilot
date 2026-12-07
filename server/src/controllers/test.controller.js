@@ -307,6 +307,8 @@ export const createPullRequestForFix = asyncHandler(async (req, res) => {
         branchName = null,
         customTitle = null,
         customBody = null,
+        dryRun = false,
+        requireLiveToken = false,
     } = req.body || {};
 
     const project = await Project.findOne({
@@ -331,7 +333,17 @@ export const createPullRequestForFix = asyncHandler(async (req, res) => {
         rawUserToken ||
         process.env.GITHUB_TOKEN ||
         process.env.GITHUB_ACCESS_TOKEN ||
+        process.env.GH_TOKEN ||
         null;
+
+    if (requireLiveToken && !token) {
+        throw new ApiError(
+            400,
+            "Live GitHub Pull Request creation requested, but no GitHub Personal Access Token is configured. Please connect your GitHub account or configure GITHUB_TOKEN."
+        );
+    }
+
+    const isMock = Boolean(dryRun || !token);
 
     const prResult = await createAutomatedPullRequest({
         token,
@@ -345,7 +357,7 @@ export const createPullRequestForFix = asyncHandler(async (req, res) => {
         verificationReport,
         customTitle,
         customBody,
-        mock: !token,
+        mock: isMock,
     });
 
     return res.status(201).json(

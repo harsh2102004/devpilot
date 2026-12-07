@@ -3,7 +3,7 @@ import axios from 'axios';
 import {
   FlaskConical,
   Play,
-  RotateCcw,
+  Info,
   CheckCircle2,
   XCircle,
   AlertTriangle,
@@ -36,6 +36,7 @@ const TestCockpitModal = ({
   const [historicalRuns, setHistoricalRuns] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [statusMsg, setStatusMsg] = useState(null);
   
   // Autonomous Fix Loop State (Phase 9C/9D/9E)
   const [isFixing, setIsFixing] = useState(false);
@@ -121,6 +122,7 @@ const TestCockpitModal = ({
     try {
       setIsRunning(true);
       setErrorMsg('');
+      setStatusMsg(null);
       setActiveTab('terminal');
 
       const payload = {
@@ -294,6 +296,21 @@ const TestCockpitModal = ({
           <div className="test-error-banner">
             <AlertTriangle size={16} />
             <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {/* Status / Simulated PR Notification Banner */}
+        {statusMsg && (
+          <div className={`test-status-banner ${statusMsg.type === 'success' ? 'status-success' : 'status-info'}`}>
+            <Info size={16} />
+            <span style={{ flex: 1 }}>{statusMsg.text}</span>
+            <button
+              onClick={() => setStatusMsg(null)}
+              className="test-status-close-btn"
+              aria-label="Dismiss notification"
+            >
+              <X size={14} />
+            </button>
           </div>
         )}
 
@@ -618,8 +635,18 @@ const TestCockpitModal = ({
               });
 
               const pr = res.data?.data;
-              if (pr?.prUrl) {
+              if (pr?.mock) {
+                // Do NOT call window.open on mock PRs to prevent external GitHub 404
+                setStatusMsg({
+                  type: 'info',
+                  text: 'Simulated PR Generated (Offline Preview): A preview pull request was generated locally without modifying remote GitHub branches. To publish a live Pull Request directly to GitHub, please configure a GitHub Personal Access Token in Settings.',
+                });
+              } else if (pr?.prUrl) {
                 window.open(pr.prUrl, '_blank', 'noopener,noreferrer');
+                setStatusMsg({
+                  type: 'success',
+                  text: `GitHub Pull Request #${pr.prNumber} opened successfully!`,
+                });
               }
               setActiveVerificationData(null);
             } catch (err) {

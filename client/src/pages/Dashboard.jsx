@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import {
   FolderGit2,
-  GitBranch,
+  RefreshCw,
   Activity,
   ShieldCheck,
   Plus,
@@ -94,94 +94,84 @@ const Dashboard = () => {
     <div className="dashboard-container" style={{ maxWidth: '1200px', margin: '0 auto', padding: '2rem 1.5rem' }}>
       
       {/* Header Banner */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.25rem' }}>
-            <h1 style={{ fontSize: '2rem', fontWeight: 800, letterSpacing: '-0.03em' }}>
-              Welcome back, {user.fullName || user.username}
-            </h1>
-            <span className="badge badge-cyan">PRO</span>
-          </div>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-            DevPilot AI Agent Cockpit • Connected to MongoDB & Redis Queues
+          <h1 style={{ fontSize: '1.65rem', fontWeight: 600, letterSpacing: '-0.025em', marginBottom: '0.25rem' }}>
+            {user.fullName || user.username}&rsquo;s Workspace
+          </h1>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+            Manage repositories, run AST indexing, and inspect test results.
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', gap: '0.65rem' }}>
           <button 
             className="btn btn-secondary"
-            onClick={() => alert("GitHub OAuth integration will be configured in Phase 3C!")}
+            onClick={fetchProjects}
+            disabled={loadingProjects}
           >
-            <GitBranch size={16} />
-            <span>Connect GitHub</span>
+            <RefreshCw size={15} />
+            <span>Refresh</span>
           </button>
           <button 
             className="btn btn-primary"
             onClick={() => setIsModalOpen(true)}
           >
-            <Plus size={16} />
+            <Plus size={15} />
             <span>New Project</span>
           </button>
         </div>
       </div>
 
       {/* Metrics Row */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1.25rem', marginBottom: '2.5rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
         
         {/* Metric 1: Total Projects */}
-        <div className="glass-card" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        <div className="glass-card" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 500 }}>Total Projects</span>
-            <div style={{ padding: '0.4rem', borderRadius: '8px', background: 'rgba(6, 182, 212, 0.1)', color: 'var(--accent-cyan)' }}>
-              <FolderGit2 size={20} />
-            </div>
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 500 }}>Total Projects</span>
+            <FolderGit2 size={17} color="var(--text-muted)" />
           </div>
-          <div style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+          <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
             {projects.length}
           </div>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Managed repositories</span>
+          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Managed repositories</span>
         </div>
 
         {/* Metric 2: Active Scans */}
-        <div className="glass-card" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        <div className="glass-card" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 500 }}>Active Scans</span>
-            <div style={{ padding: '0.4rem', borderRadius: '8px', background: 'rgba(99, 102, 241, 0.1)', color: 'var(--accent-indigo)' }}>
-              <Activity size={20} />
-            </div>
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 500 }}>Active Scans</span>
+            <Activity size={17} color="var(--text-muted)" />
           </div>
-          <div style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+          <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
             {activeScansCount}
           </div>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>BullMQ queue workers</span>
+          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Currently running</span>
         </div>
 
         {/* Metric 3: Code Health Score */}
-        <div className="glass-card" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        <div className="glass-card" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 500 }}>Code Health Score</span>
-            <div style={{ padding: '0.4rem', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.1)', color: 'var(--success)' }}>
-              <ShieldCheck size={20} />
-            </div>
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 500 }}>Code Health</span>
+            <ShieldCheck size={17} color="var(--success)" />
           </div>
-          <div style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--success)' }}>
-            {projects.length > 0 ? '100%' : 'N/A'}
+          <div style={{ fontSize: '1.75rem', fontWeight: 700, color: projects.length > 0 ? 'var(--success)' : 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
+            {projects.length > 0 ? '100%' : '—'}
           </div>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>0 failing tests detected</span>
+          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>0 failing tests detected</span>
         </div>
 
-        {/* Metric 4: AI Tokens Indexed */}
-        <div className="glass-card" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        {/* Metric 4: Indexed Repos */}
+        <div className="glass-card" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 500 }}>Indexed Repos</span>
-            <div style={{ padding: '0.4rem', borderRadius: '8px', background: 'rgba(234, 179, 8, 0.1)', color: '#eab308' }}>
-              <Cpu size={20} />
-            </div>
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 500 }}>Indexed Repos</span>
+            <Cpu size={17} color="var(--text-muted)" />
           </div>
-          <div style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+          <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
             {indexedCount}
           </div>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Pinecone vector space</span>
+          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Ready for search</span>
         </div>
       </div>
 

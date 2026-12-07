@@ -437,12 +437,13 @@ export const createAutomatedPullRequest = async ({
             verificationReport,
         });
 
-    // Mock Mode (Used in offline test suites and local development)
-    if (mock || token === "mock-github-token" || process.env.NODE_ENV === "test") {
+    // Mock Mode (Used in offline test suites, simulation previews, or local development)
+    if (mock || token === "mock-github-token") {
         const mockPrNumber = Math.floor(Math.random() * 900) + 100;
         return {
             success: true,
             mock: true,
+            simulated: true,
             owner,
             repo,
             prNumber: mockPrNumber,
@@ -504,6 +505,7 @@ export const createAutomatedPullRequest = async ({
     return {
         success: true,
         mock: false,
+        simulated: false,
         owner,
         repo,
         ...prResult,

@@ -51,19 +51,60 @@ const startScan = asyncHandler(async (req, res) => {
         logs: [{ level: "info", message: "Scan job queued" }]
     });
 
-    const bullJob = await addScanJob({
-        projectId: project._id,
-        userId: req.user._id,
-        repoUrl: project.repoUrl,
-        repoBranch: project.repoBranch || "main",
-        jobRecordId: job._id
-    });
+    let bullJob = null;
+    let fallbackToInProcess = false;
 
-    job.bullJobId = bullJob.id;
+    try {
+        const { redisConnection } = await import("../config/redis.js");
+        if (redisConnection && redisConnection.status === "ready") {
+            const timeoutPromise = new Promise((_, reject) =>
+                setTimeout(() => reject(new Error("Redis enqueue timeout")), 2000)
+            );
+            bullJob = await Promise.race([
+                addScanJob({
+                    projectId: project._id,
+                    userId: req.user._id,
+                    repoUrl: project.repoUrl,
+                    repoBranch: project.repoBranch || "main",
+                    jobRecordId: job._id
+                }),
+                timeoutPromise
+            ]);
+            job.bullJobId = bullJob.id;
+        } else {
+            fallbackToInProcess = true;
+            job.bullJobId = `local-${job._id}`;
+        }
+    } catch (enqueueErr) {
+        console.warn("[ScanController] BullMQ enqueue unavailable, falling back to in-process execution:", enqueueErr.message);
+        fallbackToInProcess = true;
+        job.bullJobId = `local-${job._id}`;
+    }
+
     await job.save();
 
+    if (fallbackToInProcess) {
+        setImmediate(async () => {
+            try {
+                const { processScanJob } = await import("../workers/scanner.worker.js");
+                await processScanJob({
+                    id: String(job._id),
+                    data: {
+                        projectId: project._id,
+                        userId: req.user._id,
+                        repoUrl: project.repoUrl,
+                        repoBranch: project.repoBranch || "main",
+                        jobRecordId: job._id
+                    }
+                });
+            } catch (err) {
+                console.error("[ScanController] Direct in-process scan error:", err);
+            }
+        });
+    }
+
     return res.status(202).json(
-        new ApiResponse(202, job, "Scan job added to queue")
+        new ApiResponse(202, job, "Scan job started successfully")
     );
 });
 

@@ -1,5 +1,6 @@
 import React, { useContext } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { User } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
 
 const Navbar = () => {
@@ -13,7 +14,7 @@ const Navbar = () => {
 
   return (
     <nav className="navbar">
-      <Link to="/" className="navbar-brand">
+      <Link to={user ? "/dashboard" : "/"} className="navbar-brand">
         <span className="logo-badge">DP</span>
         <span>DevPilot</span>
       </Link>
@@ -32,7 +33,7 @@ const Navbar = () => {
                   onError={(e) => { e.target.style.display = 'none'; }}
                 />
               ) : (
-                <span>👤</span>
+                <User size={15} color="var(--text-secondary)" />
               )}
               <span style={{ fontWeight: 600 }}>{user.fullName || user.username}</span>
             </div>

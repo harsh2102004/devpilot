@@ -1,37 +1,9 @@
 .dashboard-page {
   min-height: calc(100vh - 70px);
   padding: 2rem;
-  background: radial-gradient(circle at 10% 20%, rgba(20, 20, 20, 1) 0%, rgba(10, 10, 10, 1) 90%);
-  color: #fff;
+  background: var(--bg-main);
+  color: var(--text-primary);
   position: relative;
-  overflow: hidden;
-}
-
-/* Add a glowing orb effect in the background */
-.dashboard-page::before {
-  content: '';
-  position: absolute;
-  top: -10%;
-  right: -5%;
-  width: 400px;
-  height: 400px;
-  background: radial-gradient(circle, rgba(99, 102, 241, 0.15) 0%, rgba(0, 0, 0, 0) 70%);
-  filter: blur(40px);
-  z-index: 0;
-  pointer-events: none;
-}
-
-.dashboard-page::after {
-  content: '';
-  position: absolute;
-  bottom: -10%;
-  left: -5%;
-  width: 500px;
-  height: 500px;
-  background: radial-gradient(circle, rgba(168, 85, 247, 0.1) 0%, rgba(0, 0, 0, 0) 70%);
-  filter: blur(50px);
-  z-index: 0;
-  pointer-events: none;
 }
 
 .dashboard-container {
@@ -51,12 +23,10 @@
 }
 
 .dashboard-header h1 {
-  font-size: 2.5rem;
-  font-weight: 700;
+  font-size: 1.875rem;
+  font-weight: 600;
   margin: 0;
-  background: linear-gradient(135deg, #fff 0%, #a5b4fc 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--text-primary);
 }
 
 .dashboard-header p {

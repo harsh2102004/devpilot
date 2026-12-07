@@ -393,8 +393,8 @@ export const CodebaseChatDrawer = ({ isOpen, onClose, project }) => {
                   </div>
                 )}
 
-                {/* Collapsible Citations & Context Drawer */}
-                {msg.contextData && (
+                {/* Collapsible Citations - only show when relevant code chunks or files are discussed */}
+                {msg.contextData && msg.contextData.totalChunks > 0 && (msg.isStreaming || msg.content?.includes('.js') || msg.content?.includes('.jsx') || msg.content?.includes('`') || msg.content?.includes('[')) && (
                   <div className="chat-citations-wrapper">
                     <button
                       className="chat-citations-toggle"
@@ -430,8 +430,11 @@ export const CodebaseChatDrawer = ({ isOpen, onClose, project }) => {
                   </div>
                 )}
 
-                {/* Main Message Text */}
-                {renderMessageContent(msg.content)}
+                {/* Main Message Text with subtle inline streaming cursor */}
+                <div style={{ position: 'relative' }}>
+                  {renderMessageContent(msg.content)}
+                  {msg.isStreaming && <span className="streaming-cursor">▋</span>}
+                </div>
 
                 {/* Welcome Card Suggestions */}
                 {msg.isWelcome && (

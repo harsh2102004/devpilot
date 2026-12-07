@@ -7,6 +7,19 @@
 export const EMBEDDING_DIMENSIONS = 3072;
 
 /**
+ * Checks whether offline fallback is allowed based on environment configuration.
+ * Defaults to true in non-production environments (development, test), false in production.
+ * Explicitly controlled via process.env.ALLOW_OFFLINE_FALLBACK ("true" | "false").
+ */
+export const isOfflineFallbackAllowed = () => {
+    if (process.env.ALLOW_OFFLINE_FALLBACK !== undefined) {
+        const val = process.env.ALLOW_OFFLINE_FALLBACK;
+        return val !== "false" && val !== false;
+    }
+    return process.env.NODE_ENV !== "production";
+};
+
+/**
  * Computes cosine similarity between two equal-length vectors.
  * Returns a score between -1.0 and 1.0 (1.0 = identical direction).
  * @param {number[]} vecA
@@ -85,7 +98,7 @@ export const generateOfflineEmbedding = (text, dimensions = EMBEDDING_DIMENSIONS
 export const generateEmbedding = async (text) => {
     const apiKey = process.env.OPENAI_API_KEY;
 
-    if (apiKey && apiKey.trim().startsWith("sk-")) {
+    if (apiKey && apiKey.trim()) {
         try {
             const response = await fetch("https://api.openai.com/v1/embeddings", {
                 method: "POST",
@@ -108,9 +121,16 @@ export const generateEmbedding = async (text) => {
             const data = await response.json();
             return data.data[0].embedding;
         } catch (err) {
+            if (!isOfflineFallbackAllowed()) {
+                throw new Error(`Embedding generation failed: ${err.message}`);
+            }
             console.warn(`[Embedding] OpenAI API request failed, using offline fallback: ${err.message}`);
             return generateOfflineEmbedding(text);
         }
+    }
+
+    if (!isOfflineFallbackAllowed()) {
+        throw new Error("Embedding generation failed: OPENAI_API_KEY is missing and offline fallback is disabled.");
     }
 
     return generateOfflineEmbedding(text);
@@ -152,6 +172,7 @@ export const embedChunksBatch = async (chunks, batchSize = 50) => {
 
 export default {
     EMBEDDING_DIMENSIONS,
+    isOfflineFallbackAllowed,
     cosineSimilarity,
     generateOfflineEmbedding,
     generateEmbedding,
