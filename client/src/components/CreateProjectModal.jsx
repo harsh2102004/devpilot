@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import axios from 'axios';
-import { X, FolderGit2, GitBranch, AlertCircle, Loader2 } from 'lucide-react';
+import { X, GitBranch, AlertCircle, Loader2 } from 'lucide-react';
 import './CreateProjectModal.css';
 
 const CreateProjectModal = ({ isOpen, onClose, onProjectCreated }) => {
@@ -34,6 +34,17 @@ const CreateProjectModal = ({ isOpen, onClose, onProjectCreated }) => {
       setLoading(true);
       setError('');
       const res = await axios.post('http://localhost:5000/api/projects', formData);
+      let createdProject = res.data.data;
+
+      // Automatically trigger AST & vector indexing when a repository URL is provided
+      if (createdProject?._id && createdProject?.repoUrl) {
+        try {
+          await axios.post(`http://localhost:5000/api/scan/${createdProject._id}`);
+          createdProject = { ...createdProject, status: 'scanning' };
+        } catch (scanErr) {
+          console.warn('Auto-scan trigger warning:', scanErr.response?.data?.message || scanErr.message);
+        }
+      }
       
       // Reset form
       setFormData({
@@ -45,7 +56,7 @@ const CreateProjectModal = ({ isOpen, onClose, onProjectCreated }) => {
       
       // Notify parent to refresh or append project
       if (onProjectCreated) {
-        onProjectCreated(res.data.data);
+        onProjectCreated(createdProject);
       }
       onClose();
     } catch (err) {
@@ -62,16 +73,10 @@ const CreateProjectModal = ({ isOpen, onClose, onProjectCreated }) => {
         {/* Modal Header */}
         <div className="modal-header">
           <div className="modal-title-wrap">
-            <div className="modal-icon-badge">
-              <FolderGit2 size={20} />
-            </div>
-            <div>
-              <h3>Create New Project</h3>
-              <p>Initialize a repository in your DevPilot AI Cockpit</p>
-            </div>
+            <h3>Add repository</h3>
           </div>
           <button className="modal-close-btn" onClick={onClose} aria-label="Close modal">
-            <X size={18} />
+            <X size={17} />
           </button>
         </div>
 
@@ -86,13 +91,13 @@ const CreateProjectModal = ({ isOpen, onClose, onProjectCreated }) => {
         {/* Modal Form */}
         <form onSubmit={handleSubmit} className="modal-form">
           <div className="form-group">
-            <label htmlFor="projectName">Project Name <span className="text-accent">*</span></label>
+            <label htmlFor="projectName">Name</label>
             <input
               id="projectName"
               name="name"
               type="text"
               className="form-input"
-              placeholder="e.g. devpilot-core or payment-gateway"
+              placeholder="e.g. express-api"
               value={formData.name}
               onChange={handleChange}
               disabled={loading}
@@ -117,7 +122,7 @@ const CreateProjectModal = ({ isOpen, onClose, onProjectCreated }) => {
 
           <div className="form-row-grid">
             <div className="form-group">
-              <label htmlFor="repoUrl">GitHub Repo URL (Optional)</label>
+              <label htmlFor="repoUrl">Repository URL (optional)</label>
               <input
                 id="repoUrl"
                 name="repoUrl"
@@ -131,7 +136,7 @@ const CreateProjectModal = ({ isOpen, onClose, onProjectCreated }) => {
             </div>
 
             <div className="form-group">
-              <label htmlFor="repoBranch">Default Branch</label>
+              <label htmlFor="repoBranch">Branch</label>
               <div className="input-with-icon">
                 <GitBranch size={16} className="input-inner-icon" />
                 <input

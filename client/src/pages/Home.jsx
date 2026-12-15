@@ -1,94 +1,185 @@
-import React, { useContext } from 'react';
+import React, { useContext, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
-import { 
-  ArrowRight, 
+import {
   Terminal,
-  Layers,
-  Cpu,
-  ShieldCheck
+  MessageSquare,
+  GitPullRequest,
+  CheckCircle2,
+  FileCode2,
 } from 'lucide-react';
+import DevPilotLogo from '../components/DevPilotLogo';
+import ThemeToggle from '../components/ThemeToggle';
+import ParticleWaveCanvas from '../components/ParticleWaveCanvas';
 import './Home.css';
 
 const Home = () => {
   const { user, loading } = useContext(AuthContext);
+  const [previewTab, setPreviewTab] = useState('qa');
 
-  // If user is already authenticated, redirect straight to their cockpit dashboard
   if (!loading && user) {
     return <Navigate to="/dashboard" replace />;
   }
 
   return (
-    <div className="home-container">
-      {/* Hero Section */}
-      <div className="hero-section">
-        <div className="hero-badge">
-          <Terminal size={13} />
-          <span>AST + Hybrid Vector Search</span>
-        </div>
-
-        <h1 className="hero-title">
-          Query, map, and verify <br />
-          <span className="hero-title-muted">your repositories.</span>
-        </h1>
-
-        <p className="hero-subtitle">
-          DevPilot parses JavaScript and TypeScript ASTs into a dependency graph and pairs it with vector search for grounded answers, sandboxed test runs, and patch previews.
-        </p>
-
-        <div className="hero-actions">
-          <Link to="/register" className="btn btn-primary">
-            <span>Get started</span>
-            <ArrowRight size={16} />
+    <div className="lc-page">
+      {/* Floating Bordered Header */}
+      <header className="lc-header-wrap">
+        <div className="lc-header">
+          <Link to="/" className="lc-brand">
+            <DevPilotLogo size={26} />
+            <span>DevPilot</span>
           </Link>
-          <Link to="/login" className="btn btn-secondary">
-            <span>Sign in</span>
-          </Link>
-        </div>
-      </div>
 
-      {/* Feature Highlights Grid */}
-      <div className="features-grid">
-        <div className="glass-card feature-card">
-          <div className="feature-icon-box">
-            <Layers size={20} />
-          </div>
-          <h3 className="feature-title">AST Code Graph</h3>
-          <p className="feature-desc">
-            Parses functions, classes, and cross-file imports with Babel into a directed dependency graph stored in MongoDB.
-          </p>
-        </div>
+          <nav className="lc-nav-links" aria-label="Landing navigation">
+            <a href="#preview">Workspace</a>
+            <a href="#capabilities">Capabilities</a>
+          </nav>
 
-        <div className="glass-card feature-card">
-          <div className="feature-icon-box">
-            <Cpu size={20} />
+          <div className="lc-header-right">
+            <ThemeToggle />
           </div>
-          <h3 className="feature-title">Hybrid Retrieval</h3>
-          <p className="feature-desc">
-            Combines Pinecone vector search with 1-hop graph traversal so answers include callers, callees, and related imports.
-          </p>
         </div>
+      </header>
 
-        <div className="glass-card feature-card">
-          <div className="feature-icon-box">
-            <Terminal size={20} />
-          </div>
-          <h3 className="feature-title">Streaming Citations</h3>
-          <p className="feature-desc">
-            Streams responses over Server-Sent Events with exact file paths, line ranges, and retrieved source context.
+      {/* Left-Aligned Hero with Live Particle Wave */}
+      <section className="lc-hero">
+        <ParticleWaveCanvas />
+        <div className="lc-hero-inner">
+          <h1 className="lc-hero-title">Own your codebase.</h1>
+          <p className="lc-hero-sub">
+            Understand, test, and fix repositories with isolated sandboxes and verified pull requests.
           </p>
+          <div className="lc-hero-actions">
+            <Link to="/register" className="lc-btn-primary">
+              <span>Start building</span>
+            </Link>
+            <Link to="/login" className="lc-btn-secondary">
+              <span>Sign in</span>
+            </Link>
+          </div>
         </div>
+      </section>
 
-        <div className="glass-card feature-card">
-          <div className="feature-icon-box">
-            <ShieldCheck size={20} />
+      {/* Asymmetric Interactive Workbench (replaces generic macOS mockup & 3-col cards) */}
+      <section id="preview" className="wb-section">
+        <div className="wb-grid">
+          {/* Left: Numbered Editorial Step Selector */}
+          <div id="capabilities" className="wb-steps" role="tablist" aria-label="Workflow steps">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={previewTab === 'qa'}
+              className={`wb-step ${previewTab === 'qa' ? 'active' : ''}`}
+              onClick={() => setPreviewTab('qa')}
+            >
+              <span className="wb-step-num">01</span>
+              <div className="wb-step-copy">
+                <h3>Ask with exact citations</h3>
+                <p>Trace functions, imports, and callers across any repository straight to file and line numbers.</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={previewTab === 'sandbox'}
+              className={`wb-step ${previewTab === 'sandbox' ? 'active' : ''}`}
+              onClick={() => setPreviewTab('sandbox')}
+            >
+              <span className="wb-step-num">02</span>
+              <div className="wb-step-copy">
+                <h3>Isolate failing test runs</h3>
+                <p>Execute suites inside network-isolated containers with structured pass/fail trace extraction.</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={previewTab === 'pr'}
+              className={`wb-step ${previewTab === 'pr' ? 'active' : ''}`}
+              onClick={() => setPreviewTab('pr')}
+            >
+              <span className="wb-step-num">03</span>
+              <div className="wb-step-copy">
+                <h3>Verify patches before PR</h3>
+                <p>Generate minimal diffs, validate syntax, confirm all tests pass, and open a clean pull request.</p>
+              </div>
+            </button>
           </div>
-          <h3 className="feature-title">Tenant Isolation</h3>
-          <p className="feature-desc">
-            Projects are isolated by metadata filters and AES-256-GCM encrypted repository tokens, with sandboxed test execution.
-          </p>
+
+          {/* Right: Clean Output Surface (no fake macOS chrome) */}
+          <div className="wb-stage">
+            <div className="wb-stage-accent" />
+            <div className="wb-stage-meta">
+              <span className="wb-stage-repo">expressjs/express</span>
+              <span className="wb-stage-branch">master</span>
+              {previewTab === 'pr' && (
+                <span className="wb-stage-badge pass">
+                  <CheckCircle2 size={12} />
+                  <span>20/20 passing</span>
+                </span>
+              )}
+              {previewTab === 'sandbox' && (
+                <span className="wb-stage-badge fail">4 failing</span>
+              )}
+            </div>
+
+            {previewTab === 'qa' && (
+              <div className="wb-stage-body">
+                <div className="wb-q-line">How does Express configure strong vs weak ETags?</div>
+                <p className="wb-a-text">
+                  Strong and weak generators are created in <code>lib/utils.js</code> via <code>createETagGenerator</code> and selected by <code>compileETag</code>.
+                </p>
+                <div className="wb-cites">
+                  <span className="preview-citation">
+                    <FileCode2 size={12} />
+                    <span>lib/utils.js : 40–51</span>
+                  </span>
+                  <span className="preview-citation">
+                    <FileCode2 size={12} />
+                    <span>lib/utils.js : 148–168</span>
+                  </span>
+                </div>
+                <pre className="preview-code">
+                  {`40 | exports.etag = createETagGenerator({ weak: false })
+51 | exports.wetag = createETagGenerator({ weak: true })`}
+                </pre>
+              </div>
+            )}
+
+            {previewTab === 'sandbox' && (
+              <div className="wb-stage-body">
+                <div className="wb-q-line"><code>mocha test/utils.js</code></div>
+                <pre className="preview-code">
+                  {`  utils.etag(body, encoding)
+    1) should support strings
+    2) should support utf8 strings
+    ✔ 16 passing (23ms)
+    ✖  4 failing
+
+  AssertionError: Expected values to be strictly equal:
+    at Context.<anonymous> (test/utils.js:9:12)`}
+                </pre>
+              </div>
+            )}
+
+            {previewTab === 'pr' && (
+              <div className="wb-stage-body">
+                <div className="wb-q-line"><code>lib/utils.js</code></div>
+                <pre className="preview-code">
+                  {`--- a/lib/utils.js
++++ b/lib/utils.js
+@@ -37,7 +37,7 @@
+-exports.etag = createETagGenerator({ weak: true })
++exports.etag = createETagGenerator({ weak: false })`}
+                </pre>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 };

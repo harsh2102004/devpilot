@@ -4,17 +4,16 @@ import {
   GitBranch, 
   Trash2, 
   ExternalLink, 
-  Radio, 
+  RefreshCw, 
   Clock, 
-  Terminal,
-  Sparkles,
+  MessageSquare,
   Loader2,
   FlaskConical,
 } from 'lucide-react';
 
 import './ProjectCard.css';
 
-const ProjectCard = ({ project, onDelete, onOpen, onRunTests }) => {
+const ProjectCard = ({ project, onDelete, onOpen, onScan, onRunTests }) => {
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Map project status to badge styling and readable label
@@ -119,27 +118,41 @@ const ProjectCard = ({ project, onDelete, onOpen, onRunTests }) => {
       </div>
 
       {/* Footer Actions */}
-      <div className="project-card-footer" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+      <div className="project-card-footer" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.45rem' }}>
+        <button 
+          className="btn btn-secondary"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (onScan) onScan(project._id);
+          }}
+          disabled={!project.repoUrl || project.status === 'scanning'}
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', padding: '0.5rem 0.5rem', fontSize: '0.78rem' }}
+          title="Index or re-scan repository"
+        >
+          {project.status === 'scanning' ? <Loader2 size={13} className="spinner" /> : <RefreshCw size={13} />}
+          <span>{project.status === 'scanning' ? 'Scanning' : project.status === 'indexed' ? 'Re-index' : 'Index'}</span>
+        </button>
+
         <button 
           className="btn btn-secondary project-test-btn"
           onClick={(e) => {
             e.stopPropagation();
             if (onRunTests) onRunTests(project);
           }}
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', padding: '0.55rem 0.65rem', fontSize: '0.82rem' }}
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', padding: '0.5rem 0.5rem', fontSize: '0.78rem' }}
           title="Run tests in isolated sandbox"
         >
-          <FlaskConical size={14} />
-          <span>Run Tests</span>
+          <FlaskConical size={13} />
+          <span>Tests</span>
         </button>
 
         <button 
           className="btn btn-primary project-launch-btn"
           onClick={() => onOpen(project)}
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', padding: '0.55rem 0.65rem', fontSize: '0.82rem' }}
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', padding: '0.5rem 0.5rem', fontSize: '0.78rem' }}
         >
-          <Sparkles size={14} />
-          <span>Chat Code</span>
+          <MessageSquare size={13} />
+          <span>Chat</span>
         </button>
       </div>
     </div>

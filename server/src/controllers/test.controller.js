@@ -83,8 +83,8 @@ export const runProjectTests = asyncHandler(async (req, res) => {
         logs: [{ level: "info", message: "Test run queued in sandbox pipeline" }],
     });
 
-    // 3. Dispatch to BullMQ test queue
-    const bullJob = await addTestJob({
+    // 3. Dispatch to BullMQ test queue (with in-process fallback when Redis is offline)
+    const testJobPayload = {
         projectId: project._id,
         userId: req.user._id,
         repoUrl: project.repoUrl,
@@ -95,21 +95,60 @@ export const runProjectTests = asyncHandler(async (req, res) => {
         timeoutMs,
         preferDocker: dockerStatus.available,
         readOnly: readOnly !== false,
-    });
+    };
 
-    testRun.jobId = bullJob.id;
+    let bullJob = null;
+    let fallbackToInProcess = false;
+
+    try {
+        const { redisConnection } = await import("../config/redis.js");
+        if (redisConnection && redisConnection.status === "ready") {
+            const timeoutPromise = new Promise((_, reject) =>
+                setTimeout(() => reject(new Error("Redis enqueue timeout")), 2000)
+            );
+            bullJob = await Promise.race([addTestJob(testJobPayload), timeoutPromise]);
+            testRun.jobId = bullJob.id;
+            job.bullJobId = bullJob.id;
+        } else {
+            fallbackToInProcess = true;
+        }
+    } catch (enqueueErr) {
+        console.warn("[TestController] BullMQ enqueue unavailable, falling back to in-process execution:", enqueueErr.message);
+        fallbackToInProcess = true;
+    }
+
+    let localJobId = null;
+    if (fallbackToInProcess) {
+        localJobId = `local-${job._id}`;
+        testRun.jobId = localJobId;
+        job.bullJobId = localJobId;
+    }
+
     testRun.jobRecordId = job._id;
     await testRun.save();
-
-    job.bullJobId = bullJob.id;
     await job.save();
+
+    if (fallbackToInProcess) {
+        setImmediate(async () => {
+            try {
+                const { processTestJob } = await import("../workers/test.worker.js");
+                await processTestJob({
+                    id: localJobId,
+                    data: testJobPayload,
+                    updateProgress: async () => {},
+                });
+            } catch (err) {
+                console.error("[TestController] Direct in-process test execution error:", err);
+            }
+        });
+    }
 
     return res.status(202).json(
         new ApiResponse(
             202,
             {
                 testRunId: testRun._id,
-                jobId: bullJob.id,
+                jobId: testRun.jobId,
                 status: "queued",
             },
             "Test run enqueued successfully"

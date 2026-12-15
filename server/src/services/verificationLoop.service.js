@@ -46,7 +46,13 @@ export const normalizePath = (rawPath) => {
  * @param {string} src - Source folder
  * @param {string} dest - Destination folder
  */
-export const copyWorkspaceFiles = async (src, dest) => {
+export const copyWorkspaceFiles = async (src, dest, options = {}) => {
+    const {
+        useMountPlaceholders = false,
+        baseDest = dest,
+        extraMounts = [],
+    } = options;
+
     await fs.mkdir(dest, { recursive: true });
     const entries = await fs.readdir(src, { withFileTypes: true });
 
@@ -66,8 +72,20 @@ export const copyWorkspaceFiles = async (src, dest) => {
             continue;
         }
 
-        // Link dependencies (node_modules or venv) so tests can run immediately
+        // Handle dependencies (node_modules or venv)
         if (entry.name === "node_modules" || entry.name === ".venv" || entry.name === "venv") {
+            if (useMountPlaceholders) {
+                // Docker mode: create an empty mountpoint directory and record a read-only mount of the real folder
+                await fs.mkdir(destPath, { recursive: true });
+                const relPath = path.relative(baseDest, destPath).replace(/\\/g, "/");
+                extraMounts.push({
+                    hostPath: srcPath,
+                    containerPath: `/workspace/${relPath}`,
+                    readOnly: true,
+                });
+                continue;
+            }
+
             try {
                 if (process.platform === "win32") {
                     await fs.symlink(srcPath, destPath, "junction");
@@ -81,11 +99,17 @@ export const copyWorkspaceFiles = async (src, dest) => {
         }
 
         if (entry.isDirectory()) {
-            await copyWorkspaceFiles(srcPath, destPath);
+            await copyWorkspaceFiles(srcPath, destPath, {
+                useMountPlaceholders,
+                baseDest,
+                extraMounts,
+            });
         } else if (entry.isFile()) {
             await fs.copyFile(srcPath, destPath);
         }
     }
+
+    return extraMounts;
 };
 
 /**
@@ -94,11 +118,13 @@ export const copyWorkspaceFiles = async (src, dest) => {
  * @param {object} params
  * @param {string} params.repoDir - Source repository directory
  * @param {string} [params.prefix="devpilot-verify"]
- * @returns {Promise<{ workspaceDir: string, isTemp: boolean, cleanup: () => Promise<void> }>}
+ * @param {boolean} [params.preferDocker=false] - Use empty dependency placeholders + RO mounts for Docker
+ * @returns {Promise<{ workspaceDir: string, extraMounts: Array, isTemp: boolean, cleanup: () => Promise<void> }>}
  */
 export const createIsolatedWorkspace = async ({
     repoDir,
     prefix = "devpilot-verify",
+    preferDocker = false,
 }) => {
     if (!repoDir || !existsSync(repoDir)) {
         throw new Error(`[VerificationLoop] Invalid repoDir: directory does not exist at "${repoDir}"`);
@@ -110,7 +136,11 @@ export const createIsolatedWorkspace = async ({
     const uniqueId = `${prefix}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
     const workspaceDir = path.join(tempRoot, uniqueId);
 
-    await copyWorkspaceFiles(repoDir, workspaceDir);
+    const extraMounts = await copyWorkspaceFiles(repoDir, workspaceDir, {
+        useMountPlaceholders: Boolean(preferDocker),
+        baseDest: workspaceDir,
+        extraMounts: [],
+    });
 
     const cleanup = async () => {
         await cleanupIsolatedWorkspace(workspaceDir);
@@ -118,6 +148,7 @@ export const createIsolatedWorkspace = async ({
 
     return {
         workspaceDir,
+        extraMounts,
         isTemp: true,
         cleanup,
     };
@@ -260,11 +291,35 @@ export const applyPatchToWorkspace = async ({
  * @param {Function} [params.onLog] - Streaming log callback
  * @returns {Promise<object>} Parsed test verification report
  */
+export const detectEnvironmentSetupError = (testResult) => {
+    if (!testResult || testResult.passed) return null;
+
+    const raw = testResult.rawOutput || "";
+    const isCmdNotFound =
+        testResult.exitCode === 127 ||
+        /command not found|:\s*not found\b/i.test(raw);
+    const isBinaryIncompatible =
+        /Exec format error|cannot execute binary file|invalid ELF header|wrong ELF class|ERR_DLOPEN_FAILED|cannot open shared object file|is not a valid Win32/i.test(
+            raw
+        );
+
+    if (!isCmdNotFound && !isBinaryIncompatible) {
+        return null;
+    }
+
+    const detail = raw.trim().split(/\r?\n/).slice(-3).join(" | ");
+    if (isBinaryIncompatible) {
+        return `Sandbox dependency error: installed dependencies cannot execute on Linux (${detail})`;
+    }
+    return `Sandbox dependency/setup error: required test runner or binary was not found in the container (${detail})`;
+};
+
 export const runVerificationTest = async ({
     workspaceDir,
     testCommand = null,
     timeoutMs = 60000,
     preferDocker = false,
+    extraMounts = [],
     onLog = null,
 }) => {
     const execResult = await executeInSandbox({
@@ -272,6 +327,7 @@ export const runVerificationTest = async ({
         command: testCommand,
         timeoutMs,
         preferDocker,
+        extraMounts,
         onLog,
     });
 
@@ -281,17 +337,19 @@ export const runVerificationTest = async ({
         durationMs: execResult.durationMs,
     });
 
-    const isPassed = execResult.exitCode === 0 && (parsedReport.failed === 0 || !parsedReport.failed) && !execResult.timedOut;
+    const parsedSummary = parsedReport.summary || {};
+    const parsedFailed = parsedSummary.failed ?? parsedReport.failed ?? 0;
+    const isPassed = execResult.exitCode === 0 && parsedFailed === 0 && !execResult.timedOut;
 
     return {
         passed: isPassed,
         exitCode: execResult.exitCode,
         timedOut: execResult.timedOut,
         summary: {
-            total: parsedReport.total ?? 0,
-            passed: parsedReport.passed ?? (isPassed ? 1 : 0),
-            failed: parsedReport.failed ?? (isPassed ? 0 : 1),
-            skipped: parsedReport.skipped ?? 0,
+            total: parsedSummary.total ?? parsedReport.total ?? 0,
+            passed: parsedSummary.passed ?? parsedReport.passed ?? (isPassed ? 1 : 0),
+            failed: parsedFailed || (isPassed ? 0 : 1),
+            skipped: parsedSummary.skipped ?? parsedReport.skipped ?? 0,
             durationMs: execResult.durationMs,
         },
         failures: parsedReport.failures || [],
@@ -399,10 +457,11 @@ export const executeAutonomousVerificationLoop = async ({
     let isolatedWorkspace = null;
 
     try {
-        // 1. Create clean isolated workspace
+        // 1. Create clean isolated workspace (uses empty dir + RO mount in Docker mode)
         isolatedWorkspace = await createIsolatedWorkspace({
             repoDir,
             prefix: "verify-loop",
+            preferDocker,
         });
 
         const targetFullPath = path.resolve(isolatedWorkspace.workspaceDir, culpritFilePath);
@@ -539,8 +598,35 @@ export const executeAutonomousVerificationLoop = async ({
                 testCommand,
                 timeoutMs,
                 preferDocker,
+                extraMounts: isolatedWorkspace.extraMounts,
                 onLog,
             });
+
+            // Do not count environment/dependency setup errors (e.g. command not found, Linux ELF mismatch) as failed fix attempts
+            const setupError = detectEnvironmentSetupError(testResult);
+            if (setupError) {
+                if (onProgress) {
+                    onProgress({
+                        attempt,
+                        maxAttempts,
+                        stage: "environment_error",
+                        error: setupError,
+                    });
+                }
+                return {
+                    success: false,
+                    verified: false,
+                    status: "environment-error",
+                    environmentError: true,
+                    error: setupError,
+                    attemptsCount: attempt - 1,
+                    maxAttempts,
+                    attemptsHistory,
+                    finalTestResult: testResult,
+                    workspaceDir: isolatedWorkspace.workspaceDir,
+                    cleanup: isolatedWorkspace.cleanup,
+                };
+            }
 
             // Step E: Evaluate Verification Outcome
             if (testResult.passed) {

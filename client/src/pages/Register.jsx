@@ -27,8 +27,8 @@ const Register = () => {
     e.preventDefault();
     setError('');
 
-    if (!avatar) {
-      return setError('Please upload an avatar image');
+    if (password.length < 10) {
+      return setError('Password must be at least 10 characters long');
     }
 
     setIsSubmitting(true);
@@ -38,7 +38,9 @@ const Register = () => {
       formData.append('username', username);
       formData.append('email', email);
       formData.append('password', password);
-      formData.append('avatar', avatar);
+      if (avatar) {
+        formData.append('avatar', avatar);
+      }
 
       await register(formData);
       navigate('/login');
@@ -85,7 +87,6 @@ const Register = () => {
               accept="image/*"
               onChange={handleAvatarChange}
               style={{ display: 'none' }}
-              required
             />
           </label>
         </div>
@@ -131,9 +132,10 @@ const Register = () => {
           <input
             className="form-input"
             type="password"
-            placeholder="••••••••"
+            placeholder="Minimum 10 characters"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            minLength={10}
             required
           />
         </div>

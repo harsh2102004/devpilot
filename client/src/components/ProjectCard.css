@@ -1,18 +1,18 @@
 .project-card {
-  padding: 1.35rem;
+  padding: 1.25rem;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  border-radius: 10px;
-  background: var(--bg-surface);
+  border-radius: 8px;
+  background: #18191b;
   border: 1px solid var(--border-subtle);
   transition: border-color 0.15s ease, background-color 0.15s ease;
   position: relative;
 }
 
 .project-card:hover {
-  border-color: #3f3f46;
-  background: #141417;
+  border-color: #3f434c;
+  background: #1c1e21;
 }
 
 .project-card-header {

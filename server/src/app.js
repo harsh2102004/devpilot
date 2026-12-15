@@ -105,9 +105,10 @@ app.get('/api/health', (req, res) => {
 if (process.env.NODE_ENV !== "test") {
     app.use('/api/auth/login', authRateLimiter);
     app.use('/api/auth/register', authRateLimiter);
-    app.use('/api/scan', scanRateLimiter);
+    // Allow GET status polling without consuming scan/test execution rate-limit quota
+    app.use('/api/scan', (req, res, next) => (req.method === 'GET' ? next() : scanRateLimiter(req, res, next)));
     app.use('/api/chat', chatRateLimiter);
-    app.use('/api/test', testRateLimiter);
+    app.use('/api/test', (req, res, next) => (req.method === 'GET' ? next() : testRateLimiter(req, res, next)));
     app.use('/api', generalRateLimiter);
 }
 

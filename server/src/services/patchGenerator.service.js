@@ -398,11 +398,17 @@ export const synthesizePatch = async ({
                 onToken,
             });
 
-            // Clean markdown code blocks if the model wrapped JSON in ```json ... ```
-            const cleanJson = rawResponse
+            // Clean markdown code blocks and extract JSON object if wrapped in prose
+            let cleanJson = rawResponse
                 .replace(/^```(?:json)?\s*/i, "")
                 .replace(/\s*```$/i, "")
                 .trim();
+
+            const firstBrace = cleanJson.indexOf("{");
+            const lastBrace = cleanJson.lastIndexOf("}");
+            if (firstBrace !== -1 && lastBrace > firstBrace) {
+                cleanJson = cleanJson.slice(firstBrace, lastBrace + 1);
+            }
 
             patchProposal = JSON.parse(cleanJson);
         } catch (err) {

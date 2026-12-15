@@ -211,14 +211,24 @@ export const parseMochaOutput = (cleanText, exitCode = 0, fallbackDurationMs = 0
     let total = 0;
     let passed = 0;
     let failed = 0;
+    let skipped = 0;
     let durationMs = fallbackDurationMs;
 
-    // Example: "  2 passing (120ms)"
-    const passingMatch = cleanText.match(/(\d+)\s+passing\s+\(([\d.]+)\s*(s|ms)\)/i);
+    // Example: "  2 passing (120ms)" or "  1285 passing (11s)"
+    const passingMatch = cleanText.match(/(\d+)\s+passing(?:\s+\(([\d.]+)\s*(m|s|ms)\))?/i);
     if (passingMatch) {
         passed = parseInt(passingMatch[1], 10);
-        const durVal = parseFloat(passingMatch[2]);
-        durationMs = passingMatch[3].toLowerCase() === "s" ? Math.round(durVal * 1000) : Math.round(durVal);
+        if (passingMatch[2] && passingMatch[3]) {
+            const durVal = parseFloat(passingMatch[2]);
+            const unit = passingMatch[3].toLowerCase();
+            durationMs = unit === "m" ? Math.round(durVal * 60000) : unit === "s" ? Math.round(durVal * 1000) : Math.round(durVal);
+        }
+    }
+
+    // Example: "  4 pending"
+    const pendingMatch = cleanText.match(/(\d+)\s+pending/i);
+    if (pendingMatch) {
+        skipped = parseInt(pendingMatch[1], 10);
     }
 
     // Example: "  1 failing"
@@ -227,13 +237,17 @@ export const parseMochaOutput = (cleanText, exitCode = 0, fallbackDurationMs = 0
         failed = parseInt(failingMatch[1], 10);
     }
 
-    total = passed + failed;
+    total = passed + failed + skipped;
 
-    // Mocha failure section: starts with "  1) <Suite> <Test>:"
-    const mochaFailureRegex = /\s*(\d+)\)\s+(.+?):\n([\s\S]+?)(?=\n\s*\d+\)|\n\s*\d+\s+passing|\n\s*\d+\s+failing|$)/g;
+    // Mocha failure section: starts with "  1) <Suite> <Test>:" (single-line or multi-line indented title)
+    const mochaFailureRegex = /\n\s*(\d+)\)\s+([\s\S]+?):\n([\s\S]+?)(?=\n\s*\d+\)\s+|\n\s*\d+\s+passing|\n\s*\d+\s+failing|$)/g;
     let match;
     while ((match = mochaFailureRegex.exec(cleanText)) !== null) {
-        const title = match[2].trim();
+        const title = match[2]
+            .split("\n")
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .join(" ");
         const details = match[3];
         const lines = details.split("\n");
 
@@ -294,7 +308,7 @@ export const parseMochaOutput = (cleanText, exitCode = 0, fallbackDurationMs = 0
             total: Math.max(total, failures.length),
             passed,
             failed: Math.max(failed, failures.length),
-            skipped: 0,
+            skipped,
             durationMs,
             exitCode,
         },
@@ -315,15 +329,22 @@ export const parsePytestOutput = (cleanText, exitCode = 0, fallbackDurationMs = 
     let total = 0;
     let passed = 0;
     let failed = 0;
+    let skipped = 0;
     let durationMs = fallbackDurationMs;
 
-    // Summary line: "=== 1 failed, 3 passed in 0.45s ==="
-    const summaryMatch = cleanText.match(/=+\s+(?:(\d+)\s+failed,?\s*)?(?:(\d+)\s+passed,?\s*)?.*?in\s+([\d.]+)\s*s\s+=+/i);
-    if (summaryMatch) {
-        if (summaryMatch[1]) failed = parseInt(summaryMatch[1], 10);
-        if (summaryMatch[2]) passed = parseInt(summaryMatch[2], 10);
-        if (summaryMatch[3]) durationMs = Math.round(parseFloat(summaryMatch[3]) * 1000);
-        total = failed + passed;
+    // Summary line: "=== 1 failed, 3 passed, 2 skipped in 0.45s ==="
+    const summaryLineMatch = cleanText.match(/=+\s+(.+?)\s+in\s+([\d.]+)\s*s\s+=+/i);
+    if (summaryLineMatch) {
+        const summaryBody = summaryLineMatch[1];
+        const failedMatch = summaryBody.match(/(\d+)\s+failed/i);
+        const passedMatch = summaryBody.match(/(\d+)\s+passed/i);
+        const skippedMatch = summaryBody.match(/(\d+)\s+skipped/i);
+
+        if (failedMatch) failed = parseInt(failedMatch[1], 10);
+        if (passedMatch) passed = parseInt(passedMatch[1], 10);
+        if (skippedMatch) skipped = parseInt(skippedMatch[1], 10);
+        durationMs = Math.round(parseFloat(summaryLineMatch[2]) * 1000);
+        total = failed + passed + skipped;
     }
 
     // Pytest FAILED lines: "FAILED tests/test_auth.py::test_login - AssertionError: ..."
@@ -364,7 +385,7 @@ export const parsePytestOutput = (cleanText, exitCode = 0, fallbackDurationMs = 
             total: Math.max(total, failures.length),
             passed,
             failed: Math.max(failed, failures.length),
-            skipped: 0,
+            skipped,
             durationMs,
             exitCode,
         },
@@ -489,7 +510,7 @@ export const parseTestOutput = ({
     if (selectedRunner === "auto" || !selectedRunner) {
         if (/Test Suites:.*Tests:/i.test(cleanText) || /●\s+/i.test(cleanText)) {
             selectedRunner = "jest";
-        } else if (/\d+\s+passing.*\(.*ms\)/i.test(cleanText) || /\d+\s+failing/i.test(cleanText)) {
+        } else if (/\d+\s+passing\s*\(/i.test(cleanText) || /\d+\s+failing/i.test(cleanText)) {
             selectedRunner = "mocha";
         } else if (/=+ FAILURES =+/i.test(cleanText) || /^FAILED\s+.*::/m.test(cleanText)) {
             selectedRunner = "pytest";

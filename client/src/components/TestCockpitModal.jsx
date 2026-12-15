@@ -407,8 +407,17 @@ const TestCockpitModal = ({
               ) : !hasFailures ? (
                 <div className="empty-state-card">
                   <TerminalIcon size={36} className="empty-icon" />
-                  <h4>Tests In Progress or Finished without Structured Errors</h4>
-                  <p>Check the Terminal Output tab for detailed compiler logs.</p>
+                  <h4>
+                    {currentTestRun.status === 'failed' || currentTestRun.status === 'error'
+                      ? 'Test Run Failed'
+                      : 'Tests In Progress'}
+                  </h4>
+                  <p>
+                    {currentTestRun.status === 'failed' || currentTestRun.status === 'error'
+                      ? (currentTestRun.rawOutput?.trim().split('\n').slice(-4).join(' | ') ||
+                         'Execution failed without structured test errors. Check the Terminal Output tab for full logs.')
+                      : 'Check the Terminal Output tab for live sandbox logs.'}
+                  </p>
                 </div>
               ) : (
                 <div className="failures-list">
@@ -447,11 +456,11 @@ const TestCockpitModal = ({
                               disabled={isFixing}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleAskFix(fail, idx);
+                                handleAskFix(fail, index);
                               }}
                               title="Synthesize and verify candidate fix in sandbox"
                             >
-                              {isFixing && activeFixIndex === idx ? (
+                              {isFixing && activeFixIndex === index ? (
                                 <>
                                   <Loader2 size={14} className="spin-icon" />
                                   <span>Fixing...</span>
@@ -505,9 +514,6 @@ const TestCockpitModal = ({
             <div className="terminal-view">
               <div className="terminal-toolbar">
                 <div className="terminal-indicators">
-                  <span className="terminal-dot dot-red"></span>
-                  <span className="terminal-dot dot-yellow"></span>
-                  <span className="terminal-dot dot-green"></span>
                   <span className="terminal-title">
                     sandbox@{currentTestRun?.environment || 'devpilot'}:~/workspace
                   </span>

@@ -1,11 +1,18 @@
 import React, { useContext } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { User } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
+import DevPilotLogo from './DevPilotLogo';
+import ThemeToggle from './ThemeToggle';
 
 const Navbar = () => {
   const { user, logout } = useContext(AuthContext);
   const navigate = useNavigate();
+  const location = useLocation();
+
+  if (!user && location.pathname === '/') {
+    return null;
+  }
 
   const handleLogout = () => {
     logout();
@@ -15,42 +22,23 @@ const Navbar = () => {
   return (
     <nav className="navbar">
       <Link to={user ? "/dashboard" : "/"} className="navbar-brand">
-        <span className="logo-badge">DP</span>
+        <DevPilotLogo size={26} />
         <span>DevPilot</span>
       </Link>
 
       <div className="navbar-user">
+        <ThemeToggle />
         {user ? (
           <>
-            <Link to="/dashboard" className="btn btn-outline" style={{ padding: '0.45rem 1rem', fontSize: '0.85rem' }}>
-              Dashboard
-            </Link>
             <div className="user-badge">
-              {user.avatar ? (
-                <img
-                  src={user.avatar.startsWith('http') ? user.avatar : `http://localhost:5000/${user.avatar.replace(/\\/g, '/')}`}
-                  alt={user.fullName || user.username}
-                  onError={(e) => { e.target.style.display = 'none'; }}
-                />
-              ) : (
-                <User size={15} color="var(--text-secondary)" />
-              )}
-              <span style={{ fontWeight: 600 }}>{user.fullName || user.username}</span>
+              <User size={14} color="var(--text-secondary)" />
+              <span style={{ fontWeight: 500, fontSize: '0.82rem' }}>{user.fullName || user.username}</span>
             </div>
-            <button onClick={handleLogout} className="btn btn-secondary" style={{ padding: '0.45rem 0.9rem', fontSize: '0.85rem' }}>
+            <button onClick={handleLogout} className="btn btn-secondary" style={{ padding: '0.32rem 0.75rem', fontSize: '0.8rem' }}>
               Logout
             </button>
           </>
-        ) : (
-          <div style={{ display: 'flex', gap: '0.75rem' }}>
-            <Link to="/login" className="btn btn-outline" style={{ padding: '0.45rem 1.1rem', fontSize: '0.85rem' }}>
-              Login
-            </Link>
-            <Link to="/register" className="btn btn-primary" style={{ padding: '0.45rem 1.1rem', fontSize: '0.85rem' }}>
-              Register
-            </Link>
-          </div>
-        )}
+        ) : null}
       </div>
     </nav>
   );

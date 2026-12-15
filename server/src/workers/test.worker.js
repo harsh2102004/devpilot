@@ -9,6 +9,7 @@
 import { Worker } from "bullmq";
 import dotenv from "dotenv";
 import path from "path";
+import fs from "fs";
 import mongoose from "mongoose";
 import connectDB from "../db/index.js";
 import { redisConnection } from "../config/redis.js";
@@ -20,6 +21,7 @@ import { TestRun } from "../models/testRun.js";
 import { parseTestOutput } from "../services/testParser.service.js";
 import {
     executeInSandbox,
+    installDependenciesInSandbox,
     detectProjectEnvironment,
     ALLOWED_TEST_COMMANDS,
 } from "../services/sandbox.service.js";
@@ -155,10 +157,68 @@ export const processTestJob = async (bullJob) => {
             throw new Error(`[TestWorker] Unauthorized test command rejected: "${testCommand}". Must match fixed allow-list.`);
         }
 
+        // Fail fast with a clear user-facing message if the repository has no test suite/config
+        if (!testCommand && envInfo.runtime === "node" && !envInfo.hasPackageJson) {
+            const noSuiteMsg = "No test suite detected in this repository (missing package.json, pytest.ini, go.mod, or Cargo.toml). Connect a repository with a configured test script.";
+            await logStep(100, noSuiteMsg, "error");
+            if (jobDoc) await jobDoc.markFailed(noSuiteMsg);
+            if (testRunDoc) {
+                await testRunDoc.markFinished({
+                    success: false,
+                    timedOut: false,
+                    summary: { total: 0, passed: 0, failed: 1, skipped: 0, durationMs: 0, exitCode: 1 },
+                    failures: [{
+                        testTitle: "Missing Test Configuration",
+                        errorName: "ConfigurationError",
+                        errorMessage: noSuiteMsg,
+                        filePath: "package.json",
+                    }],
+                    rawOutput: noSuiteMsg,
+                    environment: preferDocker ? "docker" : "local-process",
+                });
+            }
+            return { success: false, testRunId: testRunDoc?._id, error: noSuiteMsg };
+        }
+
         await logStep(
             40,
             `Environment detected: ${envInfo.runtime.toUpperCase()} (Runner: ${envInfo.runner}). Test command: "${resolvedCommand}"`
         );
+
+        // Auto-install dependencies on freshly cloned repos when node_modules is missing
+        if (
+            envInfo.runtime === "node" &&
+            envInfo.hasPackageJson &&
+            !fs.existsSync(path.join(repoContext.repoDir, "node_modules"))
+        ) {
+            await logStep(45, "Installing project dependencies in isolated sandbox...");
+            const installRes = await installDependenciesInSandbox({
+                workingDir: repoContext.repoDir,
+                timeoutMs: Math.max(timeoutMs, 180000),
+                image: envInfo.image,
+            });
+            if (!installRes.success) {
+                const installErrMsg = `Dependency installation failed (exit code ${installRes.exitCode}). Check package.json dependencies or private registry access.`;
+                await logStep(100, installErrMsg, "error");
+                if (jobDoc) await jobDoc.markFailed(installErrMsg);
+                if (testRunDoc) {
+                    await testRunDoc.markFinished({
+                        success: false,
+                        timedOut: false,
+                        summary: { total: 0, passed: 0, failed: 1, skipped: 0, durationMs: installRes.durationMs || 0, exitCode: installRes.exitCode },
+                        failures: [{
+                            testTitle: "Dependency Installation Failed",
+                            errorName: "InstallError",
+                            errorMessage: installErrMsg,
+                            filePath: "package.json",
+                        }],
+                        rawOutput: installRes.output || installErrMsg,
+                        environment: installRes.environment || (preferDocker ? "docker" : "local-process"),
+                    });
+                }
+                return { success: false, testRunId: testRunDoc?._id, error: installErrMsg };
+            }
+        }
 
         await logStep(50, `Initializing execution sandbox (timeout: ${Math.round(timeoutMs / 1000)}s, preferDocker: ${preferDocker})...`);
 

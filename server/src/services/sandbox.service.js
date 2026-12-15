@@ -207,6 +207,7 @@ export const buildDockerRunArgs = ({
     readOnly = true,
     user = "1000:1000",
     env = {},
+    extraMounts = [],
 }) => {
     const hostVolumePath = normalizeVolumePath(workingDir);
     const volumeMount = readOnly ? `${hostVolumePath}:/workspace:ro` : `${hostVolumePath}:/workspace`;
@@ -216,6 +217,18 @@ export const buildDockerRunArgs = ({
         "--name", containerId,
         "--rm",
         "-v", volumeMount,
+    ];
+
+    // Mount external read-only dependency directories (e.g. node_modules) over empty placeholders
+    for (const mount of extraMounts) {
+        if (mount && mount.hostPath && mount.containerPath) {
+            const mHost = normalizeVolumePath(mount.hostPath);
+            const mMode = mount.readOnly === false ? "" : ":ro";
+            dockerArgs.push("-v", `${mHost}:${mount.containerPath}${mMode}`);
+        }
+    }
+
+    dockerArgs.push(
         "-w", "/workspace",
         `--memory=${memoryLimit}`,
         `--memory-swap=${memoryLimit}`,
@@ -224,17 +237,16 @@ export const buildDockerRunArgs = ({
         `--network=${network}`,
         "--security-opt", "no-new-privileges:true",
         "--cap-drop=ALL",
-    ];
+    );
 
     // If running as non-root user (e.g. 1000:1000)
     if (user) {
         dockerArgs.push("--user", user);
     }
 
-    // Workspace mount is read-only except a dedicated /workspace/tmp
+    // Use /tmp tmpfs for scratch/npm cache since /workspace is mounted read-only
     if (readOnly) {
         dockerArgs.push(
-            "--tmpfs", "/workspace/tmp:rw,noexec,nosuid,size=64m",
             "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m"
         );
     }
@@ -242,6 +254,7 @@ export const buildDockerRunArgs = ({
     // Inject custom environment variables
     const defaultEnv = {
         CI: "true",
+        HOME: "/tmp",
         DEVPILOT_SANDBOX: "docker",
         ...env,
     };
@@ -292,6 +305,7 @@ const runInDocker = ({
     readOnly = true,
     user = "1000:1000",
     env = {},
+    extraMounts = [],
     onLog = null,
 }) => {
     return new Promise((resolve) => {
@@ -310,6 +324,7 @@ const runInDocker = ({
             readOnly,
             user,
             env,
+            extraMounts,
         });
 
         let stdoutBuf = "";
@@ -543,7 +558,7 @@ export const installDependenciesInSandbox = async ({
     workingDir,
     command = null,
     network = "bridge",
-    timeoutMs = 120000,
+    timeoutMs = 180000,
     image = null,
     onLog = null,
 }) => {
@@ -556,7 +571,9 @@ export const installDependenciesInSandbox = async ({
     if (!installCmd) {
         if (envInfo.runtime === "node") {
             const hasLock = fs.existsSync(path.join(workingDir, "package-lock.json"));
-            installCmd = hasLock ? "npm ci --prefer-offline" : "npm install --prefer-offline";
+            installCmd = hasLock
+                ? "npm ci --ignore-scripts --no-audit --no-fund"
+                : "npm install --ignore-scripts --no-audit --no-fund";
         } else if (envInfo.runtime === "python") {
             installCmd = "pip install -r requirements.txt";
         } else {
@@ -612,6 +629,7 @@ export const executeInSandbox = async ({
     readOnly = true,
     user = "1000:1000",
     env = {},
+    extraMounts = [],
     installDependencies = false,
     installNetwork = "bridge",
     onLog = null,
@@ -651,6 +669,7 @@ export const executeInSandbox = async ({
             readOnly,
             user,
             env,
+            extraMounts,
             onLog,
         });
     }

@@ -137,23 +137,34 @@ const generateGeminiBatchEmbeddings = async (texts, apiKey) => {
         outputDimensionality: EMBEDDING_DIMENSIONS,
     }));
 
-    const response = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requests }),
-    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ requests }),
+        });
 
-    if (!response.ok) {
-        const errBody = await response.text();
-        throw new Error(`Gemini Batch Embedding API error (${response.status}): ${errBody}`);
+        if (response.status === 429 && attempt === 0) {
+            const errBody = await response.text();
+            const retryMatch = errBody.match(/"retryDelay"\s*:\s*"(\d+)s"/);
+            const waitSec = Math.min(Math.max(parseInt(retryMatch?.[1] || "5", 10), 2), 15);
+            console.warn(`[Embedding] Gemini 429 quota hit; retrying batch in ${waitSec}s...`);
+            await new Promise((r) => setTimeout(r, waitSec * 1000));
+            continue;
+        }
+
+        if (!response.ok) {
+            const errBody = await response.text();
+            throw new Error(`Gemini Batch Embedding API error (${response.status}): ${errBody}`);
+        }
+
+        const data = await response.json();
+        if (!Array.isArray(data?.embeddings) || data.embeddings.length !== texts.length) {
+            throw new Error("Gemini Batch Embedding returned mismatched embedding count");
+        }
+
+        return data.embeddings.map((e) => e.values);
     }
-
-    const data = await response.json();
-    if (!Array.isArray(data?.embeddings) || data.embeddings.length !== texts.length) {
-        throw new Error("Gemini Batch Embedding returned mismatched embedding count");
-    }
-
-    return data.embeddings.map((e) => e.values);
 };
 
 /**
