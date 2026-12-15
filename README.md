@@ -17,8 +17,8 @@ DevPilot is an advanced developer productivity platform that connects to GitHub 
 - **Asynchronous Processing (Redis + BullMQ)**: Out-of-band repository scans and sandboxed test runs with real-time status transitions (`queued` → `active` → `indexed` / `passed`).
 - **AST Code Analysis (`@babel/parser`)**: Extracts functions, async handlers, classes, parameters, imports, exports, and call expressions without relying on brittle regex.
 - **Code Graph Engine**: Resolves file dependencies, function calls, and import relationships into a navigable dependency and call graph stored in MongoDB.
-- **Semantic Code Chunking & Vector DB (Pinecone)**: AST-aware semantic chunking with contextual metadata banners, 3072-dim embeddings (`text-embedding-3-large`), and multi-tenant isolated namespaces (`project-${projectId}`).
-- **Hybrid RAG Retrieval Engine**: Fuses dense vector similarity with 1-hop AST call-graph traversal (callers, callees, and imported definitions) with anti-injection XML boundaries.
+- **Semantic Code Chunking & Vector DB (Pinecone)**: AST-aware semantic chunking with contextual metadata banners, 3072-dim embeddings (`gemini-embedding-001` via Gemini or `text-embedding-3-large` via OpenAI), and multi-tenant isolated namespaces (`project-${projectId}`).
+- **Hybrid RAG Retrieval Engine**: Fuses dense vector similarity with direct filename/symbol matching in MongoDB `CodeGraph` and 1-hop AST call-graph traversal (callers, callees, and imported definitions) with anti-injection XML boundaries.
 - **AI Codebase Chat with Streaming SSE**: Real-time token streaming (`/api/chat/stream`), citations with line references `[filename:line]`, and glassmorphic slide-out chat drawer.
 - **Sandboxed Container Test Execution**: Executes test suites inside isolated Docker containers with non-root user execution (`--user 1000:1000`), network isolation (`--network none`), read-only mounts (`:ro`), dropped capabilities (`--cap-drop=ALL`), and a fixed test command allow-list.
 - **Autonomous Verification Loop & Automated PRs**: Automatically detects test failures, prompts an AI debugging agent to generate unified diff patches, verifies fixes inside the sandbox, and opens a GitHub Pull Request with verification logs.
@@ -29,38 +29,59 @@ DevPilot is an advanced developer productivity platform that connects to GitHub 
 ## 🏛️ System Architecture
 
 ```text
-               ┌───────────────────────┐
-               │    React Frontend     │
-               │ (Glassmorphic UI)     │
-               └───────────┬───────────┘
-                           │ HTTP / REST / SSE Stream
-                           ▼
-               ┌───────────────────────┐
-               │   Express API Server  │
-               │ (Auth, Projects, Scan)│
-               │ (Chat Stream & Query) │
-               └─────┬───────────┬─────┘
-                     │           │
-           Enqueue   │           │ Query / Persist
-              Jobs   ▼           ▼
-        ┌──────────────┐     ┌──────────────┐     ┌────────────────┐
-        │ Redis Queue  │     │   MongoDB    │     │ Pinecone Index │
-        │   (BullMQ)   │     │  (Datastore) │     │  (3072-dim DB) │
-        └──────┬───────┘     └──────────────┘     └───────▲────────┘
-               │ Consume                                  │
-               ▼                                          │
-        ┌───────────────────────┐                         │
-        │   Background Worker   │                         │
-        │ (scanner.worker.js)   │                         │
-        └──────────┬────────────┘                         │
-                   │                                      │
-         ┌─────────┼─────────┬──────────────────┐         │
-         ▼         ▼         ▼                  ▼         │
-┌──────────────┐ ┌────────┐ ┌─────────────┐ ┌───────────┐ │
-│ File Walker  │ │  AST   │ │ Code Graph  │ │  Chunker  │ │
-│(fileWalker.js│ │ Parser │ │(codeGraph.js│ │& Embedder ├─┘
-└──────────────┘ └────────┘ └─────────────┘ └───────────┘
+                       ┌───────────────────────┐
+                       │    React Frontend     │
+                       │ (Glassmorphic UI +    │
+                       │  Test Cockpit & Chat) │
+                       └───────────┬───────────┘
+                                   │ HTTP / REST / SSE Stream
+                                   ▼
+                       ┌───────────────────────┐
+                       │   Express API Server  │
+                       │ (Auth, Projects, Scan,│
+                       │  Chat, Test, GitHub)  │
+                       └─────┬───────────┬─────┘
+                             │           │
+                   Enqueue   │           │ Query / Persist
+                      Jobs   ▼           ▼
+                ┌──────────────┐     ┌──────────────┐     ┌────────────────┐
+                │ Redis Queue  │     │   MongoDB    │     │ Pinecone Index │
+                │   (BullMQ)   │     │  (Datastore) │     │  (3072-dim DB) │
+                └──────┬───────┘     └──────────────┘     └───────▲────────┘
+                       │                                          │
+         ┌─────────────┴─────────────────────────────┐            │
+         │ Consume                                   │ Consume    │
+         ▼                                           ▼            │
+┌─────────────────────────┐               ┌───────────────────────┴──┐
+│   Scan Worker           │               │   Test Worker            │
+│   (scanner.worker.js)   │               │   (test.worker.js)       │
+└────────┬────────────────┘               └────────┬─────────────────┘
+         │                                         │
+ ┌───────┼─────────┬──────────────┐        ┌───────┼─────────┬──────────────┐
+ ▼       ▼         ▼              ▼        ▼       ▼         ▼              ▼
+File    AST      Code          Chunker   Docker  Test      Debug &       GitHub
+Walker  Parser   Graph        & Embedder Sandbox Parser    Patch Loop    PR Engine
 ```
+
+---
+
+## 🧪 Sandboxed Testing, Test Workers & Autonomous Fix Loop
+
+DevPilot includes a full asynchronous test execution and self-healing verification pipeline:
+
+1. **Test Queue & Worker (`test.queue.js` / `test.worker.js`)**:
+   - Triggered from the **Test Cockpit** UI (`POST /api/test/run/:projectId`) and processed out-of-band by BullMQ (`test.worker.js`), with automatic in-process fallback in development when Redis is offline.
+   - Tracks structured run history, stdout/stderr logs, runner metadata, and status transitions (`queued` → `running` → `passed` / `failed` / `error`) in MongoDB (`TestRun`).
+2. **Containerized Docker Sandbox (`sandbox.service.js`)**:
+   - Auto-detects the target repository's runtime and test runner (`vitest`, `jest`, `mocha`, `ava`, `pytest`, or generic `npm test`) from `package.json` or Python markers (`pytest.ini`, `requirements.txt`, `pyproject.toml`, `setup.py`).
+   - Runs tests inside ephemeral `node:20-alpine` or `python:3.11-alpine` containers with `--network none`, `--user 1000:1000`, `--cap-drop=ALL`, `--security-opt no-new-privileges:true`, `--tmpfs /tmp`, read-only dependency mounts (`:ro`), and an allow-listed test command policy.
+   - Installs dependencies safely when missing (`npm ci` / `npm install --ignore-scripts --no-audit --no-fund`) and surfaces clear diagnostics on environment/setup errors.
+3. **Multi-Runner Test Output Parser (`testParser.service.js`)**:
+   - Strips ANSI escape codes and parses **Jest, Vitest, Mocha, Pytest, and Generic** test output into structured metrics (`total`, `passed`, `failed`, `skipped`, `durationMs`) and per-failure diagnostics (test title, file path, line number, error message, and stack trace).
+4. **AI Debugging, Patch Verification & GitHub PR (`debugAgent.service.js`, `patchGenerator.service.js`, `verificationLoop.service.js`, `githubPr.service.js`)**:
+   - On failing tests, **Fix with AI** runs up to 3 autonomous verification attempts: locating the failing source file, prompting the AI debug agent, generating and applying a targeted patch, and re-running the test suite inside the sandbox.
+   - Environment/setup errors (such as missing binaries) abort immediately without wasting fix attempts.
+   - Once verified passing, users can inspect the diff in **Patch Review** and open a GitHub Pull Request with test verification logs.
 
 ---
 
@@ -107,6 +128,7 @@ devpilot/
 │   │   │   ├── patchGenerator.service.js  # Unified diff & replacement patch generator
 │   │   │   ├── repoCloner.service.js      # Sandboxed git repository cloner
 │   │   │   ├── sandbox.service.js         # Containerized Docker runner with security caps
+│   │   │   ├── testParser.service.js      # Multi-runner parser (Jest, Vitest, Mocha, Pytest)
 │   │   │   ├── tokenEncryption.service.js # AES-256-GCM GitHub token encryption
 │   │   │   ├── tokenRevocation.service.js # JWT blacklist & session revocation engine
 │   │   │   ├── vectorDb.service.js        # Pinecone vector database service
