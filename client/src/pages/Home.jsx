@@ -8,17 +8,17 @@ import './Home.css';
 
 const CAPABILITIES = [
   {
-    tag: '01 / GRAPH + VECTOR',
+    tag: 'GRAPH + VECTOR',
     title: 'Codebase-wide context',
     body: 'Babel AST parsing maps functions, callers, and imports into MongoDB alongside 3072-dim Pinecone embeddings for grounded Q&A.',
   },
   {
-    tag: '02 / DOCKER SANDBOX',
+    tag: 'DOCKER SANDBOX',
     title: 'Isolated test execution',
     body: 'Runs Jest, Vitest, Mocha, and Pytest inside ephemeral --network none containers with read-only dependency mounts.',
   },
   {
-    tag: '03 / VERIFIED FIXES',
+    tag: 'VERIFIED FIXES',
     title: 'Tested before the PR',
     body: 'Diagnoses failing traces, validates candidate patches against AST syntax rules, and confirms green tests before opening a PR.',
   },
@@ -83,22 +83,6 @@ const Home = () => {
           ))}
         </div>
       </section>
-
-      <footer className="lc-footer">
-        <div className="lc-footer-inner">
-          <span className="lc-footer-brand">DevPilot</span>
-          <div className="lc-footer-links">
-            <a
-              href="https://github.com/harsh2102004/devpilot"
-              target="_blank"
-              rel="noreferrer"
-            >
-              GitHub
-            </a>
-            <Link to="/register">Get started</Link>
-          </div>
-        </div>
-      </footer>
     </div>
   );
 };
