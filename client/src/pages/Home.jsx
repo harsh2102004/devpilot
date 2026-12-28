@@ -41,11 +41,6 @@ const Home = () => {
             <span>DevPilot</span>
           </Link>
 
-          <nav className="lc-nav-links" aria-label="Landing navigation">
-            <a href="#capabilities">Architecture</a>
-            <Link to="/login">Sign in</Link>
-          </nav>
-
           <div className="lc-header-right">
             <ThemeToggle />
           </div>
