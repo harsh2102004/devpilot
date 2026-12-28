@@ -163,197 +163,181 @@
   background: var(--bg-surface-elevated);
 }
 
-/* Asymmetric Workbench Section */
-.wb-section {
+/* Abstract Kinetic Topology Showcase */
+.abs-section {
   max-width: 1180px;
   width: 100%;
   margin: 0 auto;
   padding: 1.5rem 1.5rem 5rem;
 }
 
-.wb-grid {
+.abs-frame {
   display: grid;
-  grid-template-columns: 1fr 1.35fr;
+  grid-template-columns: 0.9fr 1.4fr;
   gap: 2.5rem;
-  align-items: start;
+  align-items: center;
   border-top: 2.5px solid var(--border-subtle);
-  padding-top: 2.5rem;
+  padding-top: 2.75rem;
 }
 
-.wb-steps {
+.abs-rail {
   display: flex;
   flex-direction: column;
+  gap: 0.55rem;
 }
 
-.wb-step {
+.abs-node-btn {
   position: relative;
   display: flex;
-  align-items: flex-start;
-  gap: 1rem;
-  padding: 1.15rem 1rem 1.15rem 1.25rem;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 1rem 1.15rem 1rem 1.35rem;
   background: transparent;
-  border: none;
-  border-bottom: 2px solid var(--border-subtle);
+  border: 2px solid transparent;
+  border-left: 3px solid var(--border-subtle);
+  border-radius: 0 6px 6px 0;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
 }
 
-.wb-step:hover {
-  background: rgba(255, 255, 255, 0.02);
+.abs-node-btn:hover {
+  background: rgba(255, 255, 255, 0.025);
+  border-left-color: var(--accent-blue);
 }
 
-.wb-step.active::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--accent-gradient);
+:root[data-theme="light"] .abs-node-btn:hover {
+  background: rgba(15, 23, 42, 0.03);
 }
 
-.wb-step-num {
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  margin-top: 0.15rem;
-}
-
-.wb-step.active .wb-step-num {
-  color: var(--accent-blue);
-}
-
-.wb-step-copy h3 {
-  font-size: 0.98rem;
-  font-weight: 600;
-  color: var(--text-secondary);
-  margin: 0 0 0.3rem 0;
-}
-
-.wb-step.active .wb-step-copy h3 {
-  color: var(--text-primary);
-}
-
-.wb-step-copy p {
-  font-size: 0.84rem;
-  line-height: 1.5;
-  color: var(--text-muted);
-  margin: 0;
-}
-
-.wb-stage {
+.abs-node-btn.active {
   background: var(--bg-surface);
-  border: 2.5px solid var(--border-subtle);
-  border-radius: 8px;
-  overflow: hidden;
+  border-color: var(--border-subtle);
+  border-left: 3px solid var(--accent-blue);
 }
 
-.wb-stage-accent {
-  height: 3px;
-  background: var(--accent-gradient);
-}
-
-.wb-stage-meta {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  padding: 0.75rem 1.15rem;
-  border-bottom: 2px solid var(--border-subtle);
+.abs-code {
   font-family: var(--font-mono);
-  font-size: 0.75rem;
-}
-
-.wb-stage-repo {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.wb-stage-branch {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
   color: var(--text-muted);
 }
 
-.wb-stage-badge {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.15rem 0.5rem;
-  border-radius: 4px;
+.abs-node-btn.active .abs-code {
+  background: var(--accent-gradient);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 
-.wb-stage-badge.pass {
-  color: var(--success);
-  background: var(--success-bg);
-}
-
-.wb-stage-badge.fail {
-  color: var(--danger);
-  background: var(--danger-bg);
-}
-
-.wb-stage-body {
-  padding: 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-}
-
-.wb-q-line {
-  font-size: 0.92rem;
+.abs-title {
+  font-size: 1.15rem;
   font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-secondary);
+}
+
+.abs-node-btn.active .abs-title {
   color: var(--text-primary);
 }
 
-.wb-a-text {
+.abs-metric {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.abs-caption {
+  margin: 1rem 0 0;
+  padding-left: 0.25rem;
   font-size: 0.86rem;
   line-height: 1.55;
   color: var(--text-secondary);
-  margin: 0;
 }
 
-.wb-a-text code,
-.wb-q-line code {
-  font-family: var(--font-mono);
-  font-size: 0.82rem;
-  color: var(--text-primary);
-}
-
-.wb-cites {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.preview-citation {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  color: var(--accent-cyan);
-  background: rgba(249, 115, 22, 0.12);
-  border: 1px solid rgba(249, 115, 22, 0.3);
-  padding: 0.2rem 0.5rem;
-  border-radius: 4px;
-}
-
-.preview-code {
-  margin: 0;
-  padding: 0.9rem 1rem;
+/* Right: Abstract Geometric SVG Stage */
+.abs-canvas {
+  position: relative;
+  border: 2.5px solid var(--border-subtle);
   border-radius: 6px;
-  background: var(--bg-rail);
-  border: 2px solid var(--border-subtle);
+  background:
+    radial-gradient(circle at 50% 50%, rgba(139, 92, 246, 0.07), transparent 68%),
+    var(--bg-rail);
+  overflow: hidden;
+}
+
+.abs-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.abs-hairline {
+  stroke: var(--border-subtle);
+  stroke-width: 1;
+  stroke-dasharray: 4 6;
+}
+
+.abs-orbit {
+  stroke: var(--border-subtle);
+  stroke-width: 1.25;
+  stroke-dasharray: 6 8;
+  transform-origin: 320px 210px;
+}
+
+.abs-orbit-slow {
+  animation: absSpin 38s linear infinite;
+}
+
+.abs-orbit-rev {
+  animation: absSpin 24s linear infinite reverse;
+}
+
+.abs-arc {
+  stroke-width: 2.25;
+  stroke-dasharray: 8 6;
+  animation: absFlow 14s linear infinite;
+}
+
+.abs-arc-ghost {
+  stroke: var(--text-muted);
+  stroke-opacity: 0.3;
+  stroke-width: 1.25;
+  stroke-dasharray: 3 6;
+}
+
+.abs-diamond {
+  fill: var(--bg-surface);
+  stroke: url(#absGradMain);
+  stroke-width: 2;
+}
+
+.abs-hex-inner {
+  stroke: var(--text-muted);
+  stroke-opacity: 0.45;
+  stroke-width: 1.5;
+  stroke-dasharray: 5 5;
+}
+
+.abs-svg-tick {
   font-family: var(--font-mono);
-  font-size: 0.78rem;
-  line-height: 1.55;
-  color: var(--text-primary);
-  overflow-x: auto;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  fill: var(--text-muted);
+}
+
+@keyframes absSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes absFlow {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -140; }
 }
 
 @media (max-width: 860px) {
-  .wb-grid {
+  .abs-frame {
     grid-template-columns: 1fr;
   }
 }
