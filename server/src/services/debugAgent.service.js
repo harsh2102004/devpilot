@@ -60,7 +60,7 @@ export const correlateFailureWithGraph = async ({
 
         // 1. Locate enclosing function or class by line range
         const matchingFileNodes = nodes.filter(
-            (n) => normalizePath(n.filePath) === cleanFilePath || n.filePath.endsWith(cleanFilePath)
+            (n) => normalizePath(n.filePath) === cleanFilePath || n.filePath?.endsWith(cleanFilePath)
         );
 
         for (const node of matchingFileNodes) {

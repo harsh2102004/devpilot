@@ -13,7 +13,7 @@ import os from "os";
 import fs from "fs/promises";
 import { existsSync, readFileSync } from "fs";
 import crypto from "crypto";
-import { executeInSandbox } from "./sandbox.service.js";
+import { executeInSandbox, installDependenciesInSandbox, isDockerAvailable } from "./sandbox.service.js";
 import { parseTestOutput } from "./testParser.service.js";
 import { investigateFailure } from "./debugAgent.service.js";
 import {
@@ -36,7 +36,66 @@ export const normalizePath = (rawPath) => {
         .trim()
         .replace(/\\/g, "/")
         .replace(/^file:\/\/\/?/, "")
-        .replace(/^\/workspace\//, "");
+        .replace(/^\/?workspace\//, "");
+};
+
+const isTestFilePath = (filePath) => {
+    if (!filePath) return false;
+    return /(^|\/)(tests?|__tests__|spec)\//i.test(filePath) || /\.(test|spec)\.[cm]?[jt]sx?$/i.test(filePath) || /_test\.py$/i.test(filePath);
+};
+
+/**
+ * Resolves the actual source file to patch when a test runner's stack trace
+ * points to the test file itself rather than the buggy implementation file.
+ */
+const resolveSourceTargetFile = ({ workspaceDir, culpritFilePath, diagnosticReport = "", failure = {} }) => {
+    if (!isTestFilePath(culpritFilePath)) {
+        return culpritFilePath;
+    }
+
+    const combinedText = `${failure.stackTrace || ""}\n${diagnosticReport || ""}`;
+    const pathMatches = combinedText.match(/(?:[a-zA-Z0-9_.-]+\/)+[a-zA-Z0-9_.-]+\.[a-zA-Z0-9]+/g) || [];
+    const seen = new Set();
+    const candidates = [];
+
+    for (const raw of pathMatches) {
+        const clean = normalizePath(raw);
+        if (!clean || seen.has(clean) || isTestFilePath(clean)) continue;
+        seen.add(clean);
+        if (existsSync(path.resolve(workspaceDir, clean))) {
+            candidates.push(clean);
+        }
+    }
+
+    // Fallback: inspect relative imports in the test file itself
+    if (candidates.length === 0) {
+        const testFullPath = path.resolve(workspaceDir, culpritFilePath);
+        if (existsSync(testFullPath)) {
+            const testSrc = readFileSync(testFullPath, "utf8");
+            const importRegex = /(?:from|require\()\s*['"](\.[^'"]+)['"]/g;
+            let m;
+            while ((m = importRegex.exec(testSrc)) !== null) {
+                const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(culpritFilePath), m[1]));
+                const withExt = existsSync(path.resolve(workspaceDir, resolved))
+                    ? resolved
+                    : [".js", ".ts", ".mjs", ".cjs"].map((ext) => `${resolved}${ext}`).find((p) => existsSync(path.resolve(workspaceDir, p)));
+                if (withExt && !isTestFilePath(withExt) && !seen.has(withExt)) {
+                    seen.add(withExt);
+                    candidates.push(withExt);
+                }
+            }
+        }
+    }
+
+    if (candidates.length === 0) return culpritFilePath;
+
+    // Prefer a candidate whose basename or directory appears in the test title or error message
+    const failureText = `${failure.testTitle || ""} ${failure.errorMessage || ""}`.toLowerCase();
+    const matched = candidates.find((c) => {
+        const base = path.posix.basename(c, path.posix.extname(c)).toLowerCase();
+        return failureText.includes(base);
+    });
+    return matched || candidates[0];
 };
 
 /**
@@ -452,11 +511,24 @@ export const executeAutonomousVerificationLoop = async ({
         throw new Error("[VerificationLoop] Valid failure evidence object is required");
     }
 
-    const culpritFilePath = normalizePath(failure.filePath || "");
+    let culpritFilePath = normalizePath(failure.filePath || "");
     const attemptsHistory = [];
     let isolatedWorkspace = null;
 
     try {
+        // 0. Ensure dependencies are installed in repoDir when running in Docker mode
+        if (preferDocker && existsSync(path.join(repoDir, "package.json")) && !existsSync(path.join(repoDir, "node_modules"))) {
+            const dockerStatus = await isDockerAvailable();
+            if (dockerStatus.available) {
+                await installDependenciesInSandbox({
+                    workingDir: repoDir,
+                    network: "bridge",
+                    image: "node:20-alpine",
+                    onLog,
+                });
+            }
+        }
+
         // 1. Create clean isolated workspace (uses empty dir + RO mount in Docker mode)
         isolatedWorkspace = await createIsolatedWorkspace({
             repoDir,
@@ -464,12 +536,12 @@ export const executeAutonomousVerificationLoop = async ({
             preferDocker,
         });
 
-        const targetFullPath = path.resolve(isolatedWorkspace.workspaceDir, culpritFilePath);
+        let targetFullPath = path.resolve(isolatedWorkspace.workspaceDir, culpritFilePath);
         if (!existsSync(targetFullPath)) {
             throw new Error(`[VerificationLoop] Culprit file "${culpritFilePath}" not found in workspace`);
         }
 
-        const originalBaseContent = await fs.readFile(targetFullPath, "utf8");
+        let originalBaseContent = await fs.readFile(targetFullPath, "utf8");
         let diagnosticReport = "";
 
         // 2. Iterative Reflection Loop (maxAttempts, default 3)
@@ -497,6 +569,18 @@ export const executeAutonomousVerificationLoop = async ({
                 } catch (diagErr) {
                     console.warn(`[VerificationLoop] Initial diagnosis warning: ${diagErr.message}`);
                     diagnosticReport = `Investigating failure "${failure.testTitle}": ${failure.errorMessage}`;
+                }
+
+                const resolvedSource = resolveSourceTargetFile({
+                    workspaceDir: isolatedWorkspace.workspaceDir,
+                    culpritFilePath,
+                    diagnosticReport,
+                    failure,
+                });
+                if (resolvedSource && resolvedSource !== culpritFilePath) {
+                    culpritFilePath = resolvedSource;
+                    targetFullPath = path.resolve(isolatedWorkspace.workspaceDir, culpritFilePath);
+                    originalBaseContent = await fs.readFile(targetFullPath, "utf8");
                 }
             } else {
                 // Generate reflection diagnostic from previous attempt's failure

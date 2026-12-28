@@ -251,7 +251,7 @@ export const verifyAutonomousFix = asyncHandler(async (req, res) => {
         failureIndex = 0,
         customFailure = null,
         maxAttempts = 3,
-        preferDocker = false,
+        preferDocker = true,
         timeoutMs = 60000,
     } = req.body || {};
 

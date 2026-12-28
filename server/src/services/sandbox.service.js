@@ -57,7 +57,7 @@ export const isDockerAvailable = async ({ forceRefresh = false } = {}) => {
     }
 
     return new Promise((resolve) => {
-        exec("docker info --format \"{{.ServerVersion}}\"", { timeout: 3500 }, (error, stdout, stderr) => {
+        exec("docker info --format \"{{.ServerVersion}}\"", { timeout: 8000 }, (error, stdout, stderr) => {
             if (error || (stderr && !stdout)) {
                 dockerStatusCache = {
                     available: false,

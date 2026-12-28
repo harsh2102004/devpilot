@@ -395,6 +395,7 @@ export const synthesizePatch = async ({
                 messages,
                 query: failure.errorMessage,
                 retrievedContext: originalContent,
+                maxTokens: 4096,
                 onToken,
             });
 

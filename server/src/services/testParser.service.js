@@ -31,8 +31,8 @@ export const normalizeFilePath = (rawPath) => {
     let clean = rawPath.trim().replace(/\\/g, "/");
     // Strip leading file:// prefix if present
     clean = clean.replace(/^file:\/\/\/?/, "");
-    // Strip common sandbox prefixes like /workspace/
-    clean = clean.replace(/^\/workspace\//, "");
+    // Strip common sandbox prefixes like /workspace/ or workspace/
+    clean = clean.replace(/^\/?workspace\//, "");
     return clean;
 };
 
